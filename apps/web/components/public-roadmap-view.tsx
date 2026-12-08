@@ -4,7 +4,10 @@ import * as React from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
+import { Progress } from "@workspace/ui/components/progress"
 
 import { apiClient } from "@/lib/api"
 
@@ -19,12 +22,12 @@ type RoadmapResult =
 function PublicGoalTreeItem({ node, depth = 0 }: { node: PublicGoalNode; depth?: number }) {
   return (
     <div className="space-y-2" style={{ marginLeft: depth > 0 ? 18 : 0 }}>
-      <div className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5">
+      <Card className="flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[11px]">
-            <span className="bg-primary/15 text-primary rounded-full px-2 py-0.5 font-mono uppercase">
+            <Badge variant="secondary" className="bg-primary/15 text-primary font-mono uppercase">
               {node.horizon}
-            </span>
+            </Badge>
             <span className="text-muted-foreground font-mono">
               {node.period_start} → {node.period_end}
             </span>
@@ -34,14 +37,9 @@ function PublicGoalTreeItem({ node, depth = 0 }: { node: PublicGoalNode; depth?:
 
         <div className="w-28 space-y-1 text-right">
           <span className="font-mono text-xs font-medium">{node.progress_percent}%</span>
-          <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-            <div
-              className="bg-primary h-full rounded-full"
-              style={{ width: `${Math.min(100, node.progress_percent)}%` }}
-            />
-          </div>
+          <Progress value={node.progress_percent} />
         </div>
-      </div>
+      </Card>
 
       {node.children.map((child) => (
         <PublicGoalTreeItem key={child.id} node={child} depth={depth + 1} />
@@ -76,13 +74,13 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
       <header className="border-border border-b">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4">
           <Link href="/" className="flex items-center gap-2 text-sm font-semibold">
-            <span className="bg-primary text-primary-foreground flex size-7 items-center justify-center rounded-lg font-bold">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff9c38] to-[#e2ff54] font-extrabold text-neutral-950">
               W
             </span>
             <span className="font-heading tracking-wide uppercase">Workspace</span>
           </Link>
           <Link href="/">
-            <Button size="sm" variant="outline">
+            <Button size="sm" variant="outline" className="rounded-full">
               Build Your Own Workspace →
             </Button>
           </Link>
@@ -91,43 +89,45 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
 
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
         {roadmapQuery.isLoading ? (
-          <div className="border-border bg-card rounded-2xl border p-6 text-xs">
-            Loading public roadmap...
-          </div>
+          <Card className="rounded-2xl p-6 text-xs">Loading public roadmap...</Card>
         ) : roadmapQuery.isError || !roadmapQuery.data ? (
-          <div className="border-border bg-card rounded-2xl border p-6 text-sm">
-            <p className="font-semibold">Public roadmap not found</p>
-            <p className="text-muted-foreground mt-1 text-xs">
+          <Card className="rounded-2xl p-6">
+            <CardTitle>Public roadmap not found</CardTitle>
+            <CardDescription className="mt-1">
               This roadmap may be private or the share link is no longer active.
-            </p>
-          </div>
+            </CardDescription>
+          </Card>
         ) : roadmapQuery.data.kind === "project" ? (
           <div className="space-y-6">
-            <div className="border-border bg-card space-y-4 rounded-2xl border p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="bg-muted rounded px-2 py-0.5 font-mono font-semibold">
-                    {roadmapQuery.data.data.key_prefix}
-                  </span>
-                  <span className="text-muted-foreground">
-                    by @{roadmapQuery.data.data.owner_username}
-                  </span>
+            <Card className="rounded-2xl py-6 [--card-spacing:--spacing(6)]">
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="secondary" className="font-mono font-semibold">
+                      {roadmapQuery.data.data.key_prefix}
+                    </Badge>
+                    <span className="text-muted-foreground">
+                      by @{roadmapQuery.data.data.owner_username}
+                    </span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="border-sky-500/30 bg-sky-500/10 text-sky-400 capitalize"
+                  >
+                    {roadmapQuery.data.data.status}
+                  </Badge>
                 </div>
-                <span className="border-sky-500/30 bg-sky-500/10 text-sky-300 rounded-full border px-2.5 py-0.5 capitalize">
-                  {roadmapQuery.data.data.status}
-                </span>
-              </div>
-
-              <div>
-                <h1 className="font-heading text-2xl font-bold">{roadmapQuery.data.data.name}</h1>
+                <CardTitle className="mt-2 text-2xl font-bold">
+                  {roadmapQuery.data.data.name}
+                </CardTitle>
                 {roadmapQuery.data.data.description && (
-                  <p className="text-muted-foreground mt-1 text-sm">
+                  <CardDescription className="text-sm">
                     {roadmapQuery.data.data.description}
-                  </p>
+                  </CardDescription>
                 )}
-              </div>
+              </CardHeader>
 
-              <div className="space-y-1.5">
+              <CardContent className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">
                     {roadmapQuery.data.data.completed_tasks} of{" "}
@@ -137,53 +137,52 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
                     {roadmapQuery.data.data.progress_percent}%
                   </span>
                 </div>
-                <div className="bg-muted h-2 w-full overflow-hidden rounded-full">
-                  <div
-                    className="bg-primary h-full rounded-full"
-                    style={{
-                      width: `${Math.min(100, roadmapQuery.data.data.progress_percent)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
+                <Progress
+                  value={roadmapQuery.data.data.progress_percent}
+                  className="[&_[data-slot=progress-track]]:h-2"
+                />
+              </CardContent>
+            </Card>
 
             <div className="space-y-2.5">
               {roadmapQuery.data.data.tasks.map((task) => (
-                <div
+                <Card
                   key={task.task_key}
-                  className="border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"
+                  className="flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-[11px]">
-                      <span className="bg-muted rounded px-2 py-0.5 font-mono font-semibold">
+                      <Badge variant="secondary" className="font-mono font-semibold">
                         {task.task_key}
-                      </span>
+                      </Badge>
                       {task.completion_source && (
-                        <span className="border-emerald-500/30 bg-emerald-500/10 text-emerald-300 rounded-full border px-2 py-0.5 font-mono">
+                        <Badge
+                          variant="outline"
+                          className="border-emerald-500/30 bg-emerald-500/10 font-mono text-emerald-400"
+                        >
                           verified: {task.completion_source}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     <p className="text-sm font-medium">{task.title}</p>
                   </div>
-                  <span className="border-border rounded-full border px-2.5 py-0.5 text-xs capitalize">
+                  <Badge variant="outline" className="capitalize">
                     {task.status.replace("_", " ")}
-                  </span>
-                </div>
+                  </Badge>
+                </Card>
               ))}
             </div>
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="border-border bg-card rounded-2xl border p-5">
-              <p className="text-muted-foreground text-xs">
+            <Card className="rounded-2xl p-5">
+              <CardDescription>
                 Public Goal Roadmap by @{roadmapQuery.data.data.owner_username}
-              </p>
-              <h1 className="font-heading mt-1 text-2xl font-bold">
+              </CardDescription>
+              <CardTitle className="mt-1 text-2xl font-bold">
                 {roadmapQuery.data.data.goal.title}
-              </h1>
-            </div>
+              </CardTitle>
+            </Card>
             <PublicGoalTreeItem node={roadmapQuery.data.data.goal} />
           </div>
         )}

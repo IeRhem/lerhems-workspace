@@ -4,7 +4,10 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui/components/avatar"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/components/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { CommandPalette } from "@/components/command-palette"
@@ -91,12 +94,13 @@ export function WorkspaceShell({
               </span>
             </Link>
 
-            <span
+            <Badge
+              variant="outline"
               className={cn(
-                "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium xl:inline-flex",
+                "hidden h-6 gap-1.5 px-2.5 text-[11px] xl:inline-flex",
                 isApiOnline
                   ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                  : "border-border bg-card text-muted-foreground"
+                  : "text-muted-foreground"
               )}
             >
               <span
@@ -106,7 +110,7 @@ export function WorkspaceShell({
                 )}
               />
               {isApiOnline ? "Live API" : "Preview"}
-            </span>
+            </Badge>
           </div>
 
           <FocusScheduleBar
@@ -115,35 +119,55 @@ export function WorkspaceShell({
           />
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              size="icon-lg"
+              variant="outline"
               onClick={() => setPaletteOpen(true)}
               title="Command Palette (⌘K)"
-              className="border-border bg-card hover:bg-muted flex size-9 items-center justify-center rounded-full border font-mono text-[11px] font-semibold lg:hidden"
+              className="rounded-full font-mono text-[11px] font-semibold lg:hidden"
             >
               ⌘K
-            </button>
+            </Button>
 
-            <Link
-              href="/"
-              title={
-                pendingCount > 0
-                  ? `${pendingCount} commit verification(s) waiting`
-                  : "Notifications"
-              }
-              className="border-border bg-card hover:bg-muted relative flex size-9 items-center justify-center rounded-full border transition-colors"
-            >
-              <BellIcon className="size-4" />
-              {pendingCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#ff9c38]" />
-              )}
-            </Link>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Link
+                    href="/"
+                    aria-label={
+                      pendingCount > 0
+                        ? `${pendingCount} commit verification(s) waiting`
+                        : "Notifications"
+                    }
+                    className="border-border bg-card hover:bg-muted relative flex size-9 items-center justify-center rounded-full border transition-colors"
+                  />
+                }
+              >
+                <BellIcon className="size-4" />
+                {pendingCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#ff9c38]" />
+                )}
+              </TooltipTrigger>
+              <TooltipContent>
+                {pendingCount > 0
+                  ? `${pendingCount} pending commit verification(s)`
+                  : "No pending verifications"}
+              </TooltipContent>
+            </Tooltip>
 
             {auth?.authenticated && auth.user ? (
               <div className="flex items-center gap-2">
-                <span className="border-border bg-card hidden rounded-full border px-3 py-1.5 text-xs font-medium sm:inline">
-                  @{auth.user.username}
-                </span>
+                <div className="border-border bg-card hidden items-center gap-2 rounded-full border py-1 pr-3 pl-1 sm:flex">
+                  <Avatar size="sm">
+                    {auth.user.avatar_url && (
+                      <AvatarImage src={auth.user.avatar_url} alt={auth.user.username} />
+                    )}
+                    <AvatarFallback>
+                      {auth.user.username.slice(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="text-xs font-medium">@{auth.user.username}</span>
+                </div>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -178,20 +202,25 @@ export function WorkspaceShell({
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
             const Icon = item.Icon
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                title={item.label}
-                aria-label={item.label}
-                className={cn(
-                  "flex size-11 items-center justify-center rounded-full border transition-all",
-                  active
-                    ? "border-[#ff9c38]/60 bg-[#ff9c38]/15 text-[#ff9c38] shadow-xs"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
-                )}
-              >
-                <Icon className="size-4" />
-              </Link>
+              <Tooltip key={item.href}>
+                <TooltipTrigger
+                  render={
+                    <Link
+                      href={item.href}
+                      aria-label={item.label}
+                      className={cn(
+                        "flex size-11 items-center justify-center rounded-full border transition-all",
+                        active
+                          ? "border-[#ff9c38]/60 bg-[#ff9c38]/15 text-[#ff9c38] shadow-xs"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
+                      )}
+                    />
+                  }
+                >
+                  <Icon className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">{item.label}</TooltipContent>
+              </Tooltip>
             )
           })}
           <div className="text-muted-foreground mt-auto pt-4 text-center font-mono text-[10px]">

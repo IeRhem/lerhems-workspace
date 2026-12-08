@@ -3,7 +3,17 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
+import { Input } from "@workspace/ui/components/input"
+import { Separator } from "@workspace/ui/components/separator"
 
 import { apiClient } from "@/lib/api"
 
@@ -28,7 +38,6 @@ export function CommandPalette({
   const [query, setQuery] = React.useState("")
   const [quickGoalTitle, setQuickGoalTitle] = React.useState("")
   const [saving, setSaving] = React.useState(false)
-  const inputRef = React.useRef<HTMLInputElement>(null)
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -45,8 +54,6 @@ export function CommandPalette({
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
         onOpenChange(!open)
-      } else if (event.key === "Escape" && open) {
-        onOpenChange(false)
       }
     }
     window.addEventListener("keydown", onKeyDown)
@@ -56,11 +63,8 @@ export function CommandPalette({
   React.useEffect(() => {
     if (open) {
       setQuery("")
-      window.setTimeout(() => inputRef.current?.focus(), 20)
     }
   }, [open])
-
-  if (!open) return null
 
   const normalized = query.trim().toLowerCase()
   const matchingRoutes = ROUTES.filter(
@@ -110,48 +114,44 @@ export function CommandPalette({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-4 pt-24 backdrop-blur-xs"
-      onClick={() => onOpenChange(false)}
-    >
-      <div
-        className="border-border bg-card w-full max-w-lg overflow-hidden rounded-2xl border shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="border-border flex items-center gap-2 border-b px-4 py-3">
-          <span className="text-muted-foreground font-mono text-xs">⌘K</span>
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to a page or project..."
-            className="bg-transparent w-full text-sm outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className="text-muted-foreground hover:text-foreground font-mono text-xs"
-          >
-            ESC
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="gap-3 p-4 sm:max-w-lg" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle className="flex items-center justify-between text-xs">
+            <span>Command Palette</span>
+            <Badge variant="outline" className="font-mono">
+              ⌘K
+            </Badge>
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Navigate between pages and projects or quick-capture a daily goal.
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="max-h-72 space-y-3 overflow-y-auto p-3">
+        <Input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Jump to a page or project..."
+          className="h-9 rounded-xl"
+        />
+
+        <div className="max-h-64 space-y-3 overflow-y-auto">
           <div className="space-y-1">
             <p className="text-muted-foreground px-2 text-[11px] font-medium uppercase">
               Navigation
             </p>
             {matchingRoutes.map((route) => (
-              <button
+              <Button
                 key={route.href}
                 type="button"
+                variant="ghost"
                 onClick={() => navigate(route.href)}
-                className="hover:bg-muted flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors"
+                className="h-8 w-full justify-between rounded-xl px-3"
               >
                 <span className="font-medium">{route.label}</span>
                 <span className="text-muted-foreground font-mono text-[11px]">{route.hint}</span>
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -161,40 +161,40 @@ export function CommandPalette({
                 Projects
               </p>
               {matchingProjects.map((project) => (
-                <button
+                <Button
                   key={project.id}
                   type="button"
+                  variant="ghost"
                   onClick={() => navigate(`/projects/${project.id}`)}
-                  className="hover:bg-muted flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors"
+                  className="h-8 w-full justify-between rounded-xl px-3"
                 >
                   <span className="font-medium">{project.name}</span>
-                  <span className="bg-muted rounded px-2 py-0.5 font-mono text-[11px]">
+                  <Badge variant="secondary" className="font-mono">
                     {project.key_prefix}
-                  </span>
-                </button>
+                  </Badge>
+                </Button>
               ))}
             </div>
           )}
         </div>
 
         {isAuthenticated && (
-          <form
-            onSubmit={handleQuickCapture}
-            className="border-border bg-background/60 flex items-center gap-2 border-t p-3"
-          >
-            <input
-              type="text"
-              value={quickGoalTitle}
-              onChange={(e) => setQuickGoalTitle(e.target.value)}
-              placeholder="Quick-capture a daily goal for today..."
-              className="border-border bg-background flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none"
-            />
-            <Button type="submit" size="sm" disabled={saving || !quickGoalTitle.trim()}>
-              {saving ? "Saving..." : "Add Daily"}
-            </Button>
-          </form>
+          <>
+            <Separator />
+            <form onSubmit={handleQuickCapture} className="flex items-center gap-2">
+              <Input
+                value={quickGoalTitle}
+                onChange={(e) => setQuickGoalTitle(e.target.value)}
+                placeholder="Quick-capture a daily goal for today..."
+                className="h-8 flex-1 rounded-xl"
+              />
+              <Button type="submit" size="sm" disabled={saving || !quickGoalTitle.trim()}>
+                {saving ? "Saving..." : "Add Daily"}
+              </Button>
+            </form>
+          </>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

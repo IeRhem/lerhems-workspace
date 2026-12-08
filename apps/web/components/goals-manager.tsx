@@ -3,8 +3,19 @@
 import * as React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
-import { cn } from "@workspace/ui/lib/utils"
+import { Card } from "@workspace/ui/components/card"
+import { Input } from "@workspace/ui/components/input"
+import { Progress } from "@workspace/ui/components/progress"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
+import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
 import { GoalsCanvas } from "@/components/goals-canvas"
 import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
@@ -15,6 +26,26 @@ type GoalTreeNode = components["schemas"]["GoalTreeNode"]
 type GoalHorizon = components["schemas"]["GoalCreate"]["horizon"]
 type GoalMetricType = components["schemas"]["GoalCreate"]["metric_type"]
 type PriorityLevel = components["schemas"]["GoalCreate"]["priority"]
+
+const HORIZON_LABELS: Record<GoalHorizon, string> = {
+  yearly: "Yearly",
+  monthly: "Monthly",
+  weekly: "Weekly",
+  daily: "Daily",
+}
+
+const METRIC_LABELS: Record<GoalMetricType, string> = {
+  rollup: "Rollup from children",
+  boolean: "Checkbox",
+  numeric: "Numeric target",
+}
+
+const PRIORITY_LABELS: Record<PriorityLevel, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  urgent: "Urgent",
+}
 
 function toIsoDate(date: Date): string {
   const year = date.getFullYear()
@@ -264,22 +295,25 @@ function GoalNodeCard({
 
   return (
     <div className="space-y-2" style={{ marginLeft: depth > 0 ? 20 : 0 }}>
-      <div className="border-border bg-card flex flex-col gap-3 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <Card className="flex-col gap-3 rounded-2xl p-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="bg-primary/15 text-primary rounded-full px-2 py-0.5 font-mono uppercase">
+            <Badge variant="secondary" className="bg-primary/15 text-primary font-mono uppercase">
               {node.horizon}
-            </span>
+            </Badge>
             <span className="text-muted-foreground font-mono">
               {node.period_start} → {node.period_end}
             </span>
-            <span className="border-border rounded-full border px-2 py-0.5 capitalize">
+            <Badge variant="outline" className="capitalize">
               {node.priority}
-            </span>
+            </Badge>
             {node.metric_type === "numeric" && node.target_value !== null && (
-              <span className="border-amber-500/30 bg-amber-500/10 text-amber-300 rounded-full border px-2 py-0.5 font-mono">
+              <Badge
+                variant="outline"
+                className="border-amber-500/30 bg-amber-500/10 font-mono text-amber-400"
+              >
                 {node.current_value} / {node.target_value}
-              </span>
+              </Badge>
             )}
           </div>
           <p className="text-sm font-semibold">{node.title}</p>
@@ -288,12 +322,7 @@ function GoalNodeCard({
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="w-28 space-y-1 text-right">
             <span className="font-mono text-xs font-medium">{node.progress_percent}%</span>
-            <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-              <div
-                className="bg-primary h-full rounded-full transition-all"
-                style={{ width: `${Math.min(100, node.progress_percent)}%` }}
-              />
-            </div>
+            <Progress value={node.progress_percent} />
           </div>
 
           {node.metric_type === "numeric" ? (
@@ -327,11 +356,7 @@ function GoalNodeCard({
           )}
 
           {isAuthenticated && childHorizon && (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => setShowChildForm((prev) => !prev)}
-            >
+            <Button size="xs" variant="ghost" onClick={() => setShowChildForm((prev) => !prev)}>
               + Add {childHorizon}
             </Button>
           )}
@@ -342,61 +367,71 @@ function GoalNodeCard({
             </Button>
           )}
         </div>
-      </div>
+      </Card>
 
       {showChildForm && childHorizon && (
-        <form
-          onSubmit={submitChild}
-          className="border-primary/30 bg-card ml-5 flex flex-wrap items-center gap-2 rounded-2xl border p-3"
-        >
-          <span className="bg-primary/15 text-primary rounded-full px-2 py-0.5 font-mono text-[11px] uppercase">
-            {childHorizon}
-          </span>
-          <input
-            type="text"
-            value={childTitle}
-            onChange={(e) => setChildTitle(e.target.value)}
-            placeholder={`Add ${childHorizon} milestone under "${node.title}"...`}
-            className="border-border bg-background min-w-52 flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none"
-            required
-          />
-          <select
-            value={childMetric}
-            onChange={(e) => setChildMetric(e.target.value as GoalMetricType)}
-            className="border-border bg-background rounded-xl border px-2 py-1.5 text-xs"
-          >
-            <option value="boolean">Checkbox</option>
-            <option value="numeric">Numeric target</option>
-            <option value="rollup">Rollup from children</option>
-          </select>
-          {childMetric === "numeric" && (
-            <input
-              type="number"
-              min="1"
-              step="1"
-              value={childTarget}
-              onChange={(e) => setChildTarget(e.target.value)}
-              className="border-border bg-background w-20 rounded-xl border px-2 py-1.5 text-xs"
-              placeholder="Target"
+        <Card className="ml-5 rounded-2xl p-3 ring-primary/30">
+          <form onSubmit={submitChild} className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary" className="bg-primary/15 text-primary font-mono uppercase">
+              {childHorizon}
+            </Badge>
+            <Input
+              value={childTitle}
+              onChange={(e) => setChildTitle(e.target.value)}
+              placeholder={`Add ${childHorizon} milestone under "${node.title}"...`}
+              className="h-8 min-w-52 flex-1 rounded-xl"
+              required
             />
-          )}
-          <select
-            value={childPriority}
-            onChange={(e) => setChildPriority(e.target.value as PriorityLevel)}
-            className="border-border bg-background rounded-xl border px-2 py-1.5 text-xs"
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="urgent">Urgent</option>
-          </select>
-          <Button type="submit" size="sm">
-            Save
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setShowChildForm(false)}>
-            Cancel
-          </Button>
-        </form>
+            <Select
+              value={childMetric}
+              onValueChange={(val) => {
+                if (val) setChildMetric(val as GoalMetricType)
+              }}
+            >
+              <SelectTrigger className="h-8 w-40 rounded-xl">
+                <SelectValue>{METRIC_LABELS[childMetric]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="boolean">Checkbox</SelectItem>
+                <SelectItem value="numeric">Numeric target</SelectItem>
+                <SelectItem value="rollup">Rollup from children</SelectItem>
+              </SelectContent>
+            </Select>
+            {childMetric === "numeric" && (
+              <Input
+                type="number"
+                min="1"
+                step="1"
+                value={childTarget}
+                onChange={(e) => setChildTarget(e.target.value)}
+                className="h-8 w-20 rounded-xl"
+                placeholder="Target"
+              />
+            )}
+            <Select
+              value={childPriority}
+              onValueChange={(val) => {
+                if (val) setChildPriority(val as PriorityLevel)
+              }}
+            >
+              <SelectTrigger className="h-8 w-28 rounded-xl">
+                <SelectValue>{PRIORITY_LABELS[childPriority]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="low">Low</SelectItem>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="high">High</SelectItem>
+                <SelectItem value="urgent">Urgent</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button type="submit" size="sm">
+              Save
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setShowChildForm(false)}>
+              Cancel
+            </Button>
+          </form>
+        </Card>
       )}
 
       {node.children.map((child) => (
@@ -419,7 +454,6 @@ export function GoalsManager() {
   const queryClient = useQueryClient()
   const [surface, setSurface] = React.useState<"canvas" | "roadmap" | "tree">("canvas")
   const [viewMode, setViewMode] = React.useState<"tree" | GoalHorizon>("tree")
-  const titleInputRef = React.useRef<HTMLInputElement>(null)
   const [horizon, setHorizon] = React.useState<GoalHorizon>("yearly")
   const [title, setTitle] = React.useState("")
   const [metricType, setMetricType] = React.useState<GoalMetricType>("rollup")
@@ -429,6 +463,7 @@ export function GoalsManager() {
   const [periodStart, setPeriodStart] = React.useState(initialRange.start)
   const [periodEnd, setPeriodEnd] = React.useState(initialRange.end)
   const [banner, setBanner] = React.useState<string | null>(null)
+  const titleInputRef = React.useRef<HTMLInputElement>(null)
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -452,8 +487,7 @@ export function GoalsManager() {
   })
 
   const treeNodes = isAuthenticated && treeQuery.data ? treeQuery.data : PREVIEW_TREE
-  const visibleNodes =
-    viewMode === "tree" ? treeNodes : flattenByHorizon(treeNodes, viewMode)
+  const visibleNodes = viewMode === "tree" ? treeNodes : flattenByHorizon(treeNodes, viewMode)
 
   function handleHorizonChange(next: GoalHorizon) {
     setHorizon(next)
@@ -589,148 +623,163 @@ export function GoalsManager() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isAuthenticated ? (
-              <Button size="sm" variant="outline" onClick={handleRolloverYesterday}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-full"
+                onClick={handleRolloverYesterday}
+              >
                 Roll Over Yesterday&apos;s Unfinished
               </Button>
             ) : (
-              <span className="border-border bg-card text-muted-foreground rounded-full border px-3 py-1 text-xs">
+              <Badge variant="outline" className="h-6 px-3 text-xs">
                 Preview Hierarchy · Sign in to customize
-              </span>
+              </Badge>
             )}
           </div>
         </div>
 
-        {/* Primary Surface Switcher (Node Canvas | Roadmap | Cascade Tree) + Horizon Filters */}
+        {/* Surface Switcher using shadcn Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="border-border bg-card inline-flex items-center gap-1 rounded-full border p-1">
-            {(
-              [
-                { id: "canvas", label: "Node Canvas" },
-                { id: "roadmap", label: "Roadmap" },
-                { id: "tree", label: "Cascade Tree" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSurface(tab.id)}
-                className={cn(
-                  "rounded-full px-3.5 py-1 text-xs font-medium transition-colors",
-                  surface === tab.id
-                    ? "bg-[#e2ff54] font-semibold text-neutral-950"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            value={surface}
+            onValueChange={(val) => {
+              if (val === "canvas" || val === "roadmap" || val === "tree") setSurface(val)
+            }}
+          >
+            <TabsList className="rounded-full">
+              <TabsTrigger value="canvas" className="rounded-full px-3.5">
+                Node Canvas
+              </TabsTrigger>
+              <TabsTrigger value="roadmap" className="rounded-full px-3.5">
+                Roadmap
+              </TabsTrigger>
+              <TabsTrigger value="tree" className="rounded-full px-3.5">
+                Cascade Tree
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
           {surface === "tree" && (
             <div className="flex flex-wrap items-center gap-1.5">
               {(["tree", "yearly", "monthly", "weekly", "daily"] as const).map((mode) => (
-                <button
+                <Button
                   key={mode}
                   type="button"
+                  size="xs"
+                  variant={viewMode === mode ? "default" : "outline"}
                   onClick={() => setViewMode(mode)}
-                  className={cn(
-                    "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
-                    viewMode === mode
-                      ? "border-foreground bg-foreground text-background font-medium"
-                      : "border-border bg-card text-muted-foreground hover:text-foreground"
-                  )}
+                  className="rounded-full px-3 capitalize"
                 >
                   {mode === "tree" ? "All Levels" : mode}
-                </button>
+                </Button>
               ))}
             </div>
           )}
         </div>
 
         {banner && (
-          <div className="border-primary/30 bg-primary/10 text-primary rounded-xl border px-3.5 py-2 text-xs">
-            {banner}
-          </div>
+          <Card className="bg-primary/10 text-primary rounded-xl px-4 py-2.5 ring-primary/30">
+            <p className="text-xs font-medium">{banner}</p>
+          </Card>
         )}
 
         {isAuthenticated && (
-          <form
-            onSubmit={handleCreateGoal}
-            className="border-border bg-card grid gap-2.5 rounded-2xl border p-4 md:grid-cols-7"
-          >
-            <select
-              value={horizon}
-              onChange={(e) => handleHorizonChange(e.target.value as GoalHorizon)}
-              className="border-border bg-background rounded-xl border px-3 py-2 text-xs"
-            >
-              <option value="yearly">Yearly</option>
-              <option value="monthly">Monthly</option>
-              <option value="weekly">Weekly</option>
-              <option value="daily">Daily</option>
-            </select>
-
-            <input
-              ref={titleInputRef}
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Goal title..."
-              className="border-border bg-background rounded-xl border px-3 py-2 text-xs outline-none md:col-span-2"
-              required
-            />
-
-            <select
-              value={metricType}
-              onChange={(e) => setMetricType(e.target.value as GoalMetricType)}
-              className="border-border bg-background rounded-xl border px-2.5 py-2 text-xs"
-            >
-              <option value="rollup">Rollup from children</option>
-              <option value="boolean">Checkbox</option>
-              <option value="numeric">Numeric target</option>
-            </select>
-
-            {metricType === "numeric" ? (
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={targetValue}
-                onChange={(e) => setTargetValue(e.target.value)}
-                placeholder="Target"
-                className="border-border bg-background rounded-xl border px-3 py-2 text-xs"
-              />
-            ) : (
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as PriorityLevel)}
-                className="border-border bg-background rounded-xl border px-2.5 py-2 text-xs"
+          <Card className="rounded-2xl p-4">
+            <form onSubmit={handleCreateGoal} className="grid gap-2.5 md:grid-cols-7">
+              <Select
+                value={horizon}
+                onValueChange={(val) => {
+                  if (val) handleHorizonChange(val as GoalHorizon)
+                }}
               >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            )}
+                <SelectTrigger className="h-8 w-full rounded-xl">
+                  <SelectValue>{HORIZON_LABELS[horizon]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="yearly">Yearly</SelectItem>
+                  <SelectItem value="monthly">Monthly</SelectItem>
+                  <SelectItem value="weekly">Weekly</SelectItem>
+                  <SelectItem value="daily">Daily</SelectItem>
+                </SelectContent>
+              </Select>
 
-            <div className="flex gap-1.5">
-              <input
-                type="date"
-                value={periodStart}
-                onChange={(e) => setPeriodStart(e.target.value)}
-                className="border-border bg-background w-full rounded-xl border px-2 py-2 text-[11px]"
+              <Input
+                ref={titleInputRef}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Goal title..."
+                className="h-8 rounded-xl md:col-span-2"
                 required
               />
-              <input
-                type="date"
-                value={periodEnd}
-                onChange={(e) => setPeriodEnd(e.target.value)}
-                className="border-border bg-background w-full rounded-xl border px-2 py-2 text-[11px]"
-                required
-              />
-            </div>
 
-            <Button type="submit">+ Add Goal</Button>
-          </form>
+              <Select
+                value={metricType}
+                onValueChange={(val) => {
+                  if (val) setMetricType(val as GoalMetricType)
+                }}
+              >
+                <SelectTrigger className="h-8 w-full rounded-xl">
+                  <SelectValue>{METRIC_LABELS[metricType]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="rollup">Rollup from children</SelectItem>
+                  <SelectItem value="boolean">Checkbox</SelectItem>
+                  <SelectItem value="numeric">Numeric target</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {metricType === "numeric" ? (
+                <Input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={targetValue}
+                  onChange={(e) => setTargetValue(e.target.value)}
+                  placeholder="Target"
+                  className="h-8 rounded-xl"
+                />
+              ) : (
+                <Select
+                  value={priority}
+                  onValueChange={(val) => {
+                    if (val) setPriority(val as PriorityLevel)
+                  }}
+                >
+                  <SelectTrigger className="h-8 w-full rounded-xl">
+                    <SelectValue>{PRIORITY_LABELS[priority]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="urgent">Urgent</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+
+              <div className="flex gap-1.5">
+                <Input
+                  type="date"
+                  value={periodStart}
+                  onChange={(e) => setPeriodStart(e.target.value)}
+                  className="h-8 rounded-xl px-2 text-[11px]"
+                  required
+                />
+                <Input
+                  type="date"
+                  value={periodEnd}
+                  onChange={(e) => setPeriodEnd(e.target.value)}
+                  className="h-8 rounded-xl px-2 text-[11px]"
+                  required
+                />
+              </div>
+
+              <Button type="submit" size="lg" className="rounded-xl">
+                + Add Goal
+              </Button>
+            </form>
+          </Card>
         )}
 
         {surface === "canvas" ? (
@@ -751,9 +800,9 @@ export function GoalsManager() {
         ) : (
           <div className="space-y-4">
             {visibleNodes.length === 0 ? (
-              <div className="border-border bg-card text-muted-foreground rounded-2xl border p-6 text-xs">
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
                 No goals in this horizon yet. Create one above to get started.
-              </div>
+              </Card>
             ) : (
               visibleNodes.map((root) => (
                 <GoalNodeCard

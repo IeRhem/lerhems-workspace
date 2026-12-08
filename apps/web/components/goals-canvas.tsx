@@ -18,7 +18,10 @@ import {
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import type { components } from "@workspace/api-client"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import { Progress } from "@workspace/ui/components/progress"
+import { Switch } from "@workspace/ui/components/switch"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { apiClient } from "@/lib/api"
@@ -34,17 +37,34 @@ type GoalFlowData = {
 
 type GoalFlowNodeType = Node<GoalFlowData, "goalNode">
 
-const HORIZON_DOT: Record<string, { dot: string; glow: string }> = {
-  yearly: { dot: "bg-[#e2ff54]", glow: "shadow-[0_0_24px_rgba(226,255,84,0.12)]" },
-  monthly: { dot: "bg-sky-400", glow: "shadow-[0_0_24px_rgba(56,189,248,0.12)]" },
-  weekly: { dot: "bg-[#ff9c38]", glow: "shadow-[0_0_24px_rgba(255,156,56,0.12)]" },
-  daily: { dot: "bg-emerald-400", glow: "shadow-[0_0_24px_rgba(52,211,153,0.12)]" },
+const HORIZON_DOT: Record<string, { dot: string; indicator: string; glow: string }> = {
+  yearly: {
+    dot: "bg-[#e2ff54]",
+    indicator: "[&_[data-slot=progress-indicator]]:bg-[#e2ff54]",
+    glow: "shadow-[0_0_24px_rgba(226,255,84,0.12)]",
+  },
+  monthly: {
+    dot: "bg-sky-400",
+    indicator: "[&_[data-slot=progress-indicator]]:bg-sky-400",
+    glow: "shadow-[0_0_24px_rgba(56,189,248,0.12)]",
+  },
+  weekly: {
+    dot: "bg-[#ff9c38]",
+    indicator: "[&_[data-slot=progress-indicator]]:bg-[#ff9c38]",
+    glow: "shadow-[0_0_24px_rgba(255,156,56,0.12)]",
+  },
+  daily: {
+    dot: "bg-emerald-400",
+    indicator: "[&_[data-slot=progress-indicator]]:bg-emerald-400",
+    glow: "shadow-[0_0_24px_rgba(52,211,153,0.12)]",
+  },
 }
 
 function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
   const { goal, isAuthenticated, onToggleDone, onNumericStep } = data
   const style = HORIZON_DOT[goal.horizon] ?? {
     dot: "bg-[#e2ff54]",
+    indicator: "[&_[data-slot=progress-indicator]]:bg-[#e2ff54]",
     glow: "shadow-[0_0_24px_rgba(226,255,84,0.12)]",
   }
 
@@ -74,12 +94,13 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
         {goal.period_start} → {goal.period_end}
       </p>
 
-      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-        <div
-          className={cn("h-full rounded-full transition-all", style.dot)}
-          style={{ width: `${Math.min(100, goal.progress_percent)}%` }}
-        />
-      </div>
+      <Progress
+        value={goal.progress_percent}
+        className={cn(
+          "mt-2.5 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:bg-white/10",
+          style.indicator
+        )}
+      />
 
       <div className="nodrag mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
         {goal.metric_type === "numeric" && goal.target_value !== null ? (
@@ -88,22 +109,26 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
               {goal.current_value} / {goal.target_value}
             </span>
             <div className="flex items-center gap-1">
-              <button
+              <Button
                 type="button"
+                size="xs"
+                variant="outline"
                 disabled={!isAuthenticated || goal.current_value <= 0}
                 onClick={() => onNumericStep(goal, -1)}
-                className="rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] hover:bg-white/15 disabled:opacity-40"
+                className="border-white/15 bg-white/5 text-white hover:bg-white/15"
               >
                 -1
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="xs"
+                variant="outline"
                 disabled={!isAuthenticated}
                 onClick={() => onNumericStep(goal, 1)}
-                className="rounded-lg border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] hover:bg-white/15 disabled:opacity-40"
+                className="border-white/15 bg-white/5 text-white hover:bg-white/15"
               >
                 +1
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -111,19 +136,21 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
             <span className="text-[11px] text-neutral-400 capitalize">
               {goal.status.replace("_", " ")}
             </span>
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant={goal.status === "done" ? "secondary" : "outline"}
               disabled={!isAuthenticated}
               onClick={() => onToggleDone(goal)}
               className={cn(
-                "rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-40",
+                "rounded-full",
                 goal.status === "done"
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "bg-white/10 text-white hover:bg-white/20"
+                  ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                  : "border-white/15 bg-white/10 text-white hover:bg-white/20"
               )}
             >
               {goal.status === "done" ? "Done ✓" : "Mark Done"}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -268,11 +295,11 @@ export function GoalsCanvas({
 
   const primaryRoot = treeNodes[0]
 
-  async function handleToggleRootPublic() {
+  async function handleToggleRootPublic(checked: boolean) {
     if (!isAuthenticated || !primaryRoot) return
     await apiClient.PATCH("/api/v1/goals/{goal_id}", {
       params: { path: { goal_id: primaryRoot.id } },
-      body: { is_public: !primaryRoot.is_public },
+      body: { is_public: checked },
     })
     await onRefresh()
   }
@@ -281,30 +308,29 @@ export function GoalsCanvas({
     <div className="bg-dot-grid relative h-[600px] w-full overflow-hidden rounded-[26px] border border-white/10 bg-[#0d0d10]">
       {/* Top Floating Bar inspired by Image 2 */}
       <div className="pointer-events-none absolute top-4 right-4 left-4 z-10 flex flex-wrap items-center justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#151518]/90 px-3.5 py-1.5 text-xs text-neutral-300 backdrop-blur">
+        <Badge
+          variant="outline"
+          className="pointer-events-auto h-7 gap-2 border-white/10 bg-[#151518]/90 px-3.5 text-xs text-neutral-300 backdrop-blur"
+        >
           <span className="size-2 rounded-full bg-[#e2ff54]" />
           <span className="font-medium">Goal Dependency Graph</span>
           {statusNote && <span className="text-[#e2ff54]">· {statusNote}</span>}
-        </div>
+        </Badge>
 
         <div className="pointer-events-auto flex items-center gap-2">
           {primaryRoot?.is_public && primaryRoot.public_slug && (
-            <Link
-              href={`/p/${primaryRoot.public_slug}`}
-              className="rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-neutral-950 shadow-xs transition-transform hover:scale-105"
+            <Badge
+              className="h-7 bg-white px-3.5 text-xs font-bold text-neutral-950 shadow-xs"
+              render={<Link href={`/p/${primaryRoot.public_slug}`} />}
             >
               Share /p/{primaryRoot.public_slug} ↗
-            </Link>
+            </Badge>
           )}
           {isAuthenticated && primaryRoot && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="rounded-full border-white/15 bg-[#151518]/90 text-white hover:bg-white/10"
-              onClick={handleToggleRootPublic}
-            >
-              {primaryRoot.is_public ? "Public: On" : "Make Public"}
-            </Button>
+            <label className="flex cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-[#151518]/90 px-3 py-1 text-xs text-white">
+              <span>Public</span>
+              <Switch checked={primaryRoot.is_public} onCheckedChange={handleToggleRootPublic} />
+            </label>
           )}
         </div>
       </div>
@@ -327,20 +353,23 @@ export function GoalsCanvas({
       {/* Bottom Floating Dock inspired by Image 2 */}
       <div className="pointer-events-none absolute right-0 bottom-4 left-0 z-10 flex justify-center px-4">
         <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/15 bg-[#151518]/95 px-3 py-2 text-xs text-white shadow-xl backdrop-blur">
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={handleAutoLayout}
-            className="rounded-xl bg-white px-3 py-1.5 font-semibold text-neutral-950 transition-opacity hover:opacity-90"
+            className="rounded-xl bg-white px-3 font-semibold text-neutral-950 hover:bg-white/90"
           >
             Auto-Layout
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={onFocusCreateForm}
-            className="rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 font-medium text-white hover:bg-white/15"
+            className="rounded-xl border-white/15 bg-white/5 text-white hover:bg-white/15"
           >
             + Add Goal Node
-          </button>
+          </Button>
           <span className="hidden px-2 text-[11px] text-neutral-400 sm:inline">
             Drag nodes to organize · Scroll to zoom
           </span>

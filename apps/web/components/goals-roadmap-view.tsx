@@ -3,6 +3,15 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Badge } from "@workspace/ui/components/badge"
+import { Button } from "@workspace/ui/components/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { CheckIcon } from "@/components/icons"
@@ -23,10 +32,10 @@ function flattenNodes(nodes: GoalTreeNode[]): GoalTreeNode[] {
 }
 
 const CARD_PASTELS = [
-  "border-sky-400/25 bg-sky-500/10",
-  "border-violet-400/25 bg-violet-500/10",
-  "border-amber-400/25 bg-amber-500/10",
-  "border-emerald-400/25 bg-emerald-500/10",
+  "ring-sky-400/25 bg-sky-500/10",
+  "ring-violet-400/25 bg-violet-500/10",
+  "ring-amber-400/25 bg-amber-500/10",
+  "ring-emerald-400/25 bg-emerald-500/10",
 ]
 
 export function GoalsRoadmapView({
@@ -78,29 +87,26 @@ export function GoalsRoadmapView({
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Left Roadmap Progression (Image 4) */}
       <div className="space-y-5 lg:col-span-8">
-        {/* Top Tinted Stat Pills (Total / Completed / Upcoming) */}
         <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-sky-400/25 bg-sky-500/10 p-4 text-center">
+          <Card className="bg-sky-500/10 p-4 text-center ring-sky-400/25">
             <p className="text-2xl font-bold tabular-nums">{flat.length}</p>
             <p className="text-muted-foreground text-xs font-medium">Total</p>
-          </div>
-          <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4 text-center">
+          </Card>
+          <Card className="bg-emerald-500/10 p-4 text-center ring-emerald-400/25">
             <p className="text-2xl font-bold tabular-nums">{completedCount}</p>
             <p className="text-muted-foreground text-xs font-medium">Completed</p>
-          </div>
-          <div className="border-border bg-card rounded-2xl border p-4 text-center">
+          </Card>
+          <Card className="p-4 text-center">
             <p className="text-2xl font-bold tabular-nums">{upcomingCount}</p>
             <p className="text-muted-foreground text-xs font-medium">Upcoming</p>
-          </div>
+          </Card>
         </div>
 
-        {/* Connected Milestone Cards */}
-        <div className="border-border bg-card/60 relative space-y-4 rounded-[26px] border p-5">
+        <Card className="bg-card/60 space-y-4 rounded-[26px] p-5">
           {flat.map((goal, idx) => {
             const done = goal.status === "done"
             return (
               <div key={goal.id} className="relative flex items-stretch gap-3">
-                {/* Dashed connector column */}
                 <div className="flex flex-col items-center pt-4">
                   <span
                     className={cn(
@@ -117,28 +123,31 @@ export function GoalsRoadmapView({
                   )}
                 </div>
 
-                <div className="border-border bg-card flex flex-1 flex-wrap items-center justify-between gap-3 rounded-2xl border p-4">
+                <Card className="flex-1 flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-[11px]">
-                      <span className="bg-primary/15 text-primary rounded-full px-2 py-0.5 font-mono uppercase">
+                      <Badge
+                        variant="secondary"
+                        className="bg-primary/15 text-primary font-mono uppercase"
+                      >
                         {goal.horizon}
-                      </span>
+                      </Badge>
                       <span className="text-muted-foreground font-mono">
                         {goal.period_start} → {goal.period_end}
                       </span>
                     </div>
                     <h3 className="text-sm font-semibold">{goal.title}</h3>
                     <div className="flex items-center gap-2 pt-0.5">
-                      <span
+                      <Badge
+                        variant="secondary"
                         className={cn(
-                          "rounded-full px-2.5 py-0.5 text-[11px] font-medium",
                           done
                             ? "bg-emerald-500/15 text-emerald-400"
                             : "bg-muted text-muted-foreground"
                         )}
                       >
                         {done ? "Completed" : "Upcoming"}
-                      </span>
+                      </Badge>
                       <span className="text-muted-foreground font-mono text-[11px]">
                         {goal.progress_percent}%
                       </span>
@@ -146,58 +155,55 @@ export function GoalsRoadmapView({
                   </div>
 
                   {goal.metric_type !== "numeric" && (
-                    <button
+                    <Button
                       type="button"
+                      size="icon-lg"
+                      variant={done ? "default" : "outline"}
                       disabled={!isAuthenticated}
                       onClick={() => onToggleDone(goal)}
                       className={cn(
-                        "flex size-8 items-center justify-center rounded-full border transition-colors disabled:opacity-50",
-                        done
-                          ? "border-foreground bg-foreground text-background"
-                          : "border-border bg-background hover:bg-muted"
+                        "rounded-full",
+                        done && "bg-foreground text-background hover:bg-foreground/90"
                       )}
                       aria-label={done ? "Mark incomplete" : "Mark complete"}
                     >
                       <CheckIcon className="size-3.5" />
-                    </button>
+                    </Button>
                   )}
-                </div>
+                </Card>
               </div>
             )
           })}
-        </div>
+        </Card>
       </div>
 
       {/* Right Events / Daily Focus Rail (Image 4) */}
-      <aside className="border-border bg-card/70 space-y-3 rounded-[26px] border p-5 lg:col-span-4">
-        <div>
-          <h2 className="font-heading text-lg font-bold">My Daily Focus</h2>
-          <p className="text-muted-foreground text-xs">Today&apos;s goals &amp; scheduled work</p>
-        </div>
+      <Card className="bg-card/70 h-fit rounded-[26px] py-5 lg:col-span-4 [--card-spacing:--spacing(5)]">
+        <CardHeader>
+          <CardTitle className="text-lg font-bold">My Daily Focus</CardTitle>
+          <CardDescription>Today&apos;s goals &amp; scheduled work</CardDescription>
+        </CardHeader>
 
-        <div className="space-y-3">
+        <CardContent className="space-y-3">
           {dailyAndEvents.length === 0 ? (
             <p className="text-muted-foreground text-xs">No daily tasks scheduled yet.</p>
           ) : (
             dailyAndEvents.map((item, idx) => (
-              <div
+              <Card
                 key={item.id}
-                className={cn(
-                  "rounded-2xl border p-3.5",
-                  CARD_PASTELS[idx % CARD_PASTELS.length]
-                )}
+                className={cn("gap-1 rounded-2xl p-3.5", CARD_PASTELS[idx % CARD_PASTELS.length])}
               >
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-mono font-semibold uppercase">{item.kind}</span>
                   <span className="text-muted-foreground font-mono">{item.date}</span>
                 </div>
-                <p className="mt-1.5 text-sm font-semibold">{item.title}</p>
-                <p className="text-muted-foreground mt-0.5 text-xs">{item.subtitle}</p>
-              </div>
+                <p className="mt-1 text-sm font-semibold">{item.title}</p>
+                <p className="text-muted-foreground text-xs">{item.subtitle}</p>
+              </Card>
             ))
           )}
-        </div>
-      </aside>
+        </CardContent>
+      </Card>
     </div>
   )
 }

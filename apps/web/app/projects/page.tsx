@@ -3,7 +3,19 @@
 import * as React from "react"
 import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
+import { Input } from "@workspace/ui/components/input"
+import { Progress } from "@workspace/ui/components/progress"
 
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
@@ -103,174 +115,172 @@ export default function ProjectsPage() {
           </div>
           {!isAuthenticated && (
             <a href="/api/v1/auth/github/login">
-              <Button>Login with GitHub to Manage Projects</Button>
+              <Button className="rounded-full">Login with GitHub to Manage Projects</Button>
             </a>
           )}
         </div>
 
         {syncMessage && (
-          <div className="border-primary/30 bg-primary/10 text-primary rounded-xl border px-3.5 py-2 text-xs">
-            {syncMessage}
-          </div>
+          <Card className="bg-primary/10 text-primary rounded-xl px-4 py-2.5 ring-primary/30">
+            <p className="text-xs font-medium">{syncMessage}</p>
+          </Card>
         )}
 
         {isAuthenticated ? (
           <>
-            <form
-              onSubmit={handleCreateProject}
-              className="border-border bg-card grid gap-3 rounded-2xl border p-4 sm:grid-cols-4"
-            >
-              <input
-                type="text"
-                placeholder="Project name (e.g. API v2)"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="border-border bg-background rounded-xl border px-3 py-2 text-xs outline-none"
-                required
-              />
-              <input
-                type="text"
-                placeholder="Key prefix (e.g. API)"
-                value={keyPrefix}
-                maxLength={12}
-                onChange={(e) => setKeyPrefix(e.target.value.toUpperCase())}
-                className="border-border bg-background rounded-xl border px-3 py-2 font-mono text-xs outline-none"
-                required
-              />
-              <input
-                type="text"
-                placeholder="Short description (optional)"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="border-border bg-background rounded-xl border px-3 py-2 text-xs outline-none"
-              />
-              <Button type="submit">Create Project</Button>
-            </form>
+            <Card className="rounded-2xl p-4">
+              <form onSubmit={handleCreateProject} className="grid gap-3 sm:grid-cols-4">
+                <Input
+                  placeholder="Project name (e.g. API v2)"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="h-8 rounded-xl"
+                  required
+                />
+                <Input
+                  placeholder="Key prefix (e.g. API)"
+                  value={keyPrefix}
+                  maxLength={12}
+                  onChange={(e) => setKeyPrefix(e.target.value.toUpperCase())}
+                  className="h-8 rounded-xl font-mono"
+                  required
+                />
+                <Input
+                  placeholder="Short description (optional)"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="h-8 rounded-xl"
+                />
+                <Button type="submit" size="lg" className="rounded-xl">
+                  Create Project
+                </Button>
+              </form>
+            </Card>
 
             {(projectsQuery.data ?? []).length === 0 ? (
-              <div className="border-border bg-card rounded-2xl border p-6 text-sm">
-                <p className="font-medium">No projects yet</p>
-                <p className="text-muted-foreground mt-1 text-xs">
+              <Card className="rounded-2xl p-6">
+                <CardTitle>No projects yet</CardTitle>
+                <CardDescription className="mt-1">
                   Create your first project above, then open it to attach a GitHub repository and
                   add tasks.
-                </p>
-              </div>
+                </CardDescription>
+              </Card>
             ) : (
               <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {(projectsQuery.data ?? []).map((project) => (
-                  <div
-                    key={project.id}
-                    className="border-border bg-card flex flex-col justify-between gap-4 rounded-2xl border p-4"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="bg-muted rounded px-2 py-0.5 font-mono text-[11px] font-semibold">
+                  <Card key={project.id} className="justify-between rounded-2xl py-4">
+                    <CardHeader>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="secondary" className="font-mono font-semibold">
                           {project.key_prefix}
-                        </span>
-                        <div className="flex items-center gap-1.5 text-[11px]">
-                          {project.is_public && (
-                            <span className="border-sky-500/30 bg-sky-500/10 text-sky-300 rounded-full border px-2 py-0.5">
-                              Public
-                            </span>
-                          )}
-                          <span className="border-border rounded-full border px-2 py-0.5 capitalize">
-                            {project.status}
-                          </span>
-                        </div>
+                        </Badge>
+                        {project.is_public && (
+                          <Badge
+                            variant="outline"
+                            className="border-sky-500/30 bg-sky-500/10 text-sky-400"
+                          >
+                            Public
+                          </Badge>
+                        )}
                       </div>
-                      <Link href={`/projects/${project.id}`} className="block hover:underline">
-                        <h2 className="text-base font-semibold">{project.name}</h2>
-                      </Link>
+                      <CardAction>
+                        <Badge variant="outline" className="capitalize">
+                          {project.status}
+                        </Badge>
+                      </CardAction>
+                      <CardTitle className="mt-1 text-base font-semibold">
+                        <Link href={`/projects/${project.id}`} className="hover:underline">
+                          {project.name}
+                        </Link>
+                      </CardTitle>
                       {project.description && (
-                        <p className="text-muted-foreground line-clamp-2 text-xs">
+                        <CardDescription className="line-clamp-2">
                           {project.description}
-                        </p>
+                        </CardDescription>
                       )}
+                    </CardHeader>
+
+                    <CardContent className="space-y-3">
                       {project.repos.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {project.repos.map((repo) => (
-                            <span
-                              key={repo.id}
-                              className="border-border bg-background text-muted-foreground rounded-full border px-2 py-0.5 font-mono text-[10px]"
-                            >
+                            <Badge key={repo.id} variant="outline" className="font-mono text-[10px]">
                               {repo.full_name}
-                            </span>
+                            </Badge>
                           ))}
                         </div>
                       )}
-                    </div>
 
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">
-                          {project.completed_tasks}/{project.total_tasks} tasks
-                        </span>
-                        <span className="font-mono font-medium">{project.progress_percent}%</span>
-                      </div>
-                      <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-                        <div
-                          className="bg-primary h-full rounded-full transition-all"
-                          style={{ width: `${Math.min(100, project.progress_percent)}%` }}
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex items-center gap-1.5">
-                          <Link href={`/projects/${project.id}`}>
-                            <Button size="sm">Open →</Button>
-                          </Link>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={syncingId === project.id}
-                            onClick={() => handleSync(project.id)}
-                          >
-                            {syncingId === project.id ? "Syncing..." : "Sync Commits"}
-                          </Button>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">
+                            {project.completed_tasks}/{project.total_tasks} tasks
+                          </span>
+                          <span className="font-mono font-medium">{project.progress_percent}%</span>
                         </div>
+                        <Progress value={project.progress_percent} />
+                      </div>
+                    </CardContent>
 
-                        {confirmDeleteId === project.id ? (
-                          <div className="flex items-center gap-1">
-                            <Button
-                              size="xs"
-                              variant="destructive"
-                              onClick={() => handleDelete(project.id)}
-                            >
-                              Confirm
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => setConfirmDeleteId(null)}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        ) : (
+                    <CardFooter className="justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Link href={`/projects/${project.id}`}>
+                          <Button size="sm" className="rounded-full">
+                            Open →
+                          </Button>
+                        </Link>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="rounded-full"
+                          disabled={syncingId === project.id}
+                          onClick={() => handleSync(project.id)}
+                        >
+                          {syncingId === project.id ? "Syncing..." : "Sync Commits"}
+                        </Button>
+                      </div>
+
+                      {confirmDeleteId === project.id ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            onClick={() => handleDelete(project.id)}
+                          >
+                            Confirm
+                          </Button>
                           <Button
                             size="xs"
                             variant="ghost"
-                            onClick={() => setConfirmDeleteId(project.id)}
+                            onClick={() => setConfirmDeleteId(null)}
                           >
-                            Delete
+                            Cancel
                           </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                        </div>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => setConfirmDeleteId(project.id)}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </CardFooter>
+                  </Card>
                 ))}
               </div>
             )}
           </>
         ) : (
-          <div className="border-border bg-card rounded-2xl border p-6 text-sm">
-            <p className="font-medium">GitHub OAuth required for live project syncing</p>
-            <p className="text-muted-foreground mt-1 text-xs">
+          <Card className="rounded-2xl p-6">
+            <CardTitle>GitHub OAuth required for live project syncing</CardTitle>
+            <CardDescription className="mt-1">
               Once connected, Workspace creates task keys like{" "}
               <code className="font-mono">CORE-12</code> and auto-completes tasks when commits or
               PRs reference them—plus Gemini Flash suggests matches for untagged commits.
-            </p>
-          </div>
+            </CardDescription>
+          </Card>
         )}
       </div>
     </WorkspaceShell>

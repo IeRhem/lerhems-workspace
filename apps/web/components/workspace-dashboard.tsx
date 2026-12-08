@@ -4,7 +4,17 @@ import * as React from "react"
 import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import { Card } from "@workspace/ui/components/card"
+import { Input } from "@workspace/ui/components/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 import { cn } from "@workspace/ui/lib/utils"
 
 import {
@@ -187,6 +197,13 @@ const PREVIEW_DASHBOARD: DashboardData = {
   ],
 }
 
+const PRIORITY_LABELS: Record<"low" | "medium" | "high" | "urgent", string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  urgent: "Urgent",
+}
+
 function FiveDotMeter({ percent }: { percent: number }) {
   const lit = Math.round((Math.min(100, Math.max(0, percent)) / 100) * 5)
   const palette = ["bg-[#ff9c38]", "bg-[#ff9c38]", "bg-[#e2ff54]", "bg-emerald-400", "bg-emerald-400"]
@@ -311,30 +328,30 @@ export function WorkspaceDashboard() {
             <h1 className="font-heading text-3xl font-extrabold tracking-tight uppercase md:text-4xl">
               W<span className="text-[#ff9c38]">O</span>RKSPACE
             </h1>
-            <button
+            <Button
               type="button"
               onClick={() => setShowQuickTask((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-neutral-950 shadow-xs transition-transform hover:scale-[1.02]"
+              className="h-8 rounded-full bg-white px-4 text-xs font-bold text-neutral-950 shadow-xs hover:bg-white/90"
             >
-              <span>+</span> New Task
-            </button>
+              + New Task
+            </Button>
             {!isAuthenticated && (
-              <span className="border-border bg-card text-muted-foreground rounded-full border px-3 py-1 text-[11px]">
+              <Badge variant="outline" className="h-6 px-3 text-[11px]">
                 Preview Mode · Sign in with GitHub to sync live repos
-              </span>
+              </Badge>
             )}
           </div>
 
-          {/* Bold KPI Counters with delta pills (Image 1) */}
+          {/* Bold KPI Counters with delta badges (Image 1) */}
           <div className="flex flex-wrap items-center gap-6 sm:gap-8">
             <div className="flex items-start gap-2">
               <span className="text-3xl font-bold tracking-tight tabular-nums">
                 {activeData.kpis.active_projects}
               </span>
-              <div className="flex flex-col">
-                <span className="inline-flex w-fit items-center rounded-full bg-[#ff9c38]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#ff9c38]">
+              <div className="flex flex-col gap-0.5">
+                <Badge className="h-4 bg-[#ff9c38]/20 px-1.5 font-mono text-[10px] font-bold text-[#ff9c38]">
                   active
-                </span>
+                </Badge>
                 <span className="text-muted-foreground text-xs">Projects</span>
               </div>
             </div>
@@ -343,10 +360,10 @@ export function WorkspaceDashboard() {
               <span className="text-3xl font-bold tracking-tight tabular-nums">
                 {activeData.kpis.tasks_completed_this_week}
               </span>
-              <div className="flex flex-col">
-                <span className="inline-flex w-fit items-center rounded-full bg-[#e2ff54]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#e2ff54]">
+              <div className="flex flex-col gap-0.5">
+                <Badge className="h-4 bg-[#e2ff54]/20 px-1.5 font-mono text-[10px] font-bold text-[#e2ff54]">
                   7d
-                </span>
+                </Badge>
                 <span className="text-muted-foreground text-xs">Tasks Done</span>
               </div>
             </div>
@@ -355,10 +372,10 @@ export function WorkspaceDashboard() {
               <span className="text-3xl font-bold tracking-tight tabular-nums">
                 {activeData.kpis.commits_matched}
               </span>
-              <div className="flex flex-col">
-                <span className="inline-flex w-fit items-center rounded-full bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+              <div className="flex flex-col gap-0.5">
+                <Badge className="h-4 bg-emerald-500/20 px-1.5 font-mono text-[10px] font-bold text-emerald-400">
                   git
-                </span>
+                </Badge>
                 <span className="text-muted-foreground text-xs">Matched</span>
               </div>
             </div>
@@ -366,46 +383,48 @@ export function WorkspaceDashboard() {
         </section>
 
         {showQuickTask && (
-          <form
-            onSubmit={handleQuickGoalCreate}
-            className="border-primary/40 bg-card flex flex-wrap items-center gap-2 rounded-2xl border p-3.5"
-          >
-            <input
-              type="text"
-              value={quickTitle}
-              onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder={
-                isAuthenticated
-                  ? "Add a daily goal task for today..."
-                  : "Sign in with GitHub to save tasks — type to preview..."
-              }
-              className="border-border bg-background min-w-60 flex-1 rounded-full border px-4 py-2 text-xs outline-none"
-            />
-            <select
-              value={quickPriority}
-              onChange={(e) =>
-                setQuickPriority(e.target.value as "low" | "medium" | "high" | "urgent")
-              }
-              className="border-border bg-background rounded-full border px-3 py-2 text-xs"
-            >
-              <option value="urgent">Urgent</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-            <Button type="submit" size="sm" className="rounded-full px-4">
-              Save Daily Task
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="rounded-full"
-              onClick={() => setShowQuickTask(false)}
-            >
-              Cancel
-            </Button>
-          </form>
+          <Card className="rounded-2xl p-3.5 ring-[#ff9c38]/40">
+            <form onSubmit={handleQuickGoalCreate} className="flex flex-wrap items-center gap-2">
+              <Input
+                value={quickTitle}
+                onChange={(e) => setQuickTitle(e.target.value)}
+                placeholder={
+                  isAuthenticated
+                    ? "Add a daily goal task for today..."
+                    : "Sign in with GitHub to save tasks — type to preview..."
+                }
+                className="h-8 min-w-60 flex-1 rounded-full px-4"
+              />
+              <Select
+                value={quickPriority}
+                onValueChange={(val) => {
+                  if (val) setQuickPriority(val as "low" | "medium" | "high" | "urgent")
+                }}
+              >
+                <SelectTrigger className="h-8 w-28 rounded-full px-3">
+                  <SelectValue>{PRIORITY_LABELS[quickPriority]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="urgent">Urgent</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="low">Low</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button type="submit" size="sm" className="h-8 rounded-full px-4">
+                Save Daily Task
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 rounded-full"
+                onClick={() => setShowQuickTask(false)}
+              >
+                Cancel
+              </Button>
+            </form>
+          </Card>
         )}
 
         {/* Bento Overview Row (Image 3 aesthetic) */}
@@ -417,14 +436,14 @@ export function WorkspaceDashboard() {
                 href={isAuthenticated ? `/projects/${featuredProject.id}` : "/projects"}
               />
             ) : (
-              <div className="border-border bg-card flex h-full min-h-[210px] flex-col justify-between rounded-[26px] border p-5">
+              <Card className="h-full min-h-[210px] justify-between rounded-[26px] p-5">
                 <p className="text-sm font-semibold">Create your first project</p>
                 <Link href="/projects">
                   <Button size="sm" className="rounded-full">
                     Go to Projects →
                   </Button>
                 </Link>
-              </div>
+              </Card>
             )}
           </div>
 
@@ -450,15 +469,16 @@ export function WorkspaceDashboard() {
         {/* Verify from Commits Strip (Tier 2 Gemini AI) */}
         {visibleVerifications.length > 0 && (
           <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="rounded-full border border-[#ff9c38]/40 bg-[#ff9c38]/10 px-3.5 py-1 text-xs font-semibold text-[#ff9c38]">
-                  Verify from Commits ({visibleVerifications.length})
-                </span>
-                <span className="text-muted-foreground hidden text-xs sm:inline">
-                  Gemini matched recent GitHub commits to open tasks
-                </span>
-              </div>
+            <div className="flex items-center gap-2.5">
+              <Badge
+                variant="outline"
+                className="h-7 border-[#ff9c38]/40 bg-[#ff9c38]/10 px-3.5 text-xs font-semibold text-[#ff9c38]"
+              >
+                Verify from Commits ({visibleVerifications.length})
+              </Badge>
+              <span className="text-muted-foreground hidden text-xs sm:inline">
+                Gemini matched recent GitHub commits to open tasks
+              </span>
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
@@ -467,9 +487,12 @@ export function WorkspaceDashboard() {
                   key={item.link_id}
                   variant="dark"
                   notchActions={
-                    <span className="border-border bg-card rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold text-[#ff9c38]">
+                    <Badge
+                      variant="outline"
+                      className="h-7 px-2.5 font-mono text-[11px] font-bold text-[#ff9c38]"
+                    >
                       {Math.round(item.confidence * 100)}%
-                    </span>
+                    </Badge>
                   }
                 >
                   <div className="space-y-2 pr-16">
@@ -511,28 +534,28 @@ export function WorkspaceDashboard() {
         <section className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <span className="border-border bg-card rounded-full border px-4 py-1.5 text-xs font-semibold">
+              <Badge variant="outline" className="h-7 px-4 text-xs font-semibold">
                 Active Projects <span className="ml-1 text-[#ff9c38]">{filteredProjects.length}</span>
-              </span>
+              </Badge>
               <Link href="/projects" className="text-muted-foreground text-xs hover:text-foreground">
                 Manage all →
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {(["all", "active", "synced", "public"] as const).map((filter) => (
-                <button
+                <Button
                   key={filter}
                   type="button"
+                  size="sm"
+                  variant={projectFilter === filter ? "default" : "outline"}
                   onClick={() => setProjectFilter(filter)}
                   className={cn(
-                    "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
-                    projectFilter === filter
-                      ? "border-foreground bg-foreground text-background font-semibold"
-                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    "rounded-full px-3.5 capitalize",
+                    projectFilter === filter && "bg-foreground text-background hover:bg-foreground/90"
                   )}
                 >
                   {filter}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -581,22 +604,22 @@ export function WorkspaceDashboard() {
                     <div className="flex flex-wrap gap-1.5">
                       {project.repos.length > 0 ? (
                         project.repos.map((r) => (
-                          <span
-                            key={r.id}
-                            className="border-border bg-background/70 text-muted-foreground rounded-full border px-2.5 py-0.5 font-mono text-[10px]"
-                          >
+                          <Badge key={r.id} variant="outline" className="font-mono text-[10px]">
                             {r.full_name}
-                          </span>
+                          </Badge>
                         ))
                       ) : (
-                        <span className="border-border bg-background/70 text-muted-foreground rounded-full border px-2.5 py-0.5 text-[10px]">
+                        <Badge variant="outline" className="text-muted-foreground text-[10px]">
                           No Repo Linked
-                        </span>
+                        </Badge>
                       )}
                       {project.is_public && (
-                        <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">
+                        <Badge
+                          variant="outline"
+                          className="border-sky-500/30 bg-sky-500/10 text-[10px] text-sky-400"
+                        >
                           Public
-                        </span>
+                        </Badge>
                       )}
                     </div>
 
@@ -617,28 +640,28 @@ export function WorkspaceDashboard() {
         <section className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <span className="border-border bg-card rounded-full border px-4 py-1.5 text-xs font-semibold">
+              <Badge variant="outline" className="h-7 px-4 text-xs font-semibold">
                 Today&apos;s Tasks <span className="ml-1 text-[#ff9c38]">{filteredTasks.length}</span>
-              </span>
+              </Badge>
               <Link href="/goals" className="text-muted-foreground text-xs hover:text-foreground">
                 Open Goal Canvas →
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {(["all", "urgent", "high", "medium", "low"] as const).map((level) => (
-                <button
+                <Button
                   key={level}
                   type="button"
+                  size="sm"
+                  variant={priorityFilter === level ? "default" : "outline"}
                   onClick={() => setPriorityFilter(level)}
                   className={cn(
-                    "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
-                    priorityFilter === level
-                      ? "border-foreground bg-foreground text-background font-semibold"
-                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    "rounded-full px-3.5 capitalize",
+                    priorityFilter === level && "bg-foreground text-background hover:bg-foreground/90"
                   )}
                 >
                   {level}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -675,9 +698,10 @@ export function WorkspaceDashboard() {
                   }
                 >
                   <div className="space-y-2.5 pr-20">
-                    <span
+                    <Badge
+                      variant="secondary"
                       className={cn(
-                        "inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
+                        "text-[10px] font-bold uppercase",
                         highlight
                           ? "bg-black/15 text-neutral-950"
                           : task.source === "project"
@@ -686,7 +710,7 @@ export function WorkspaceDashboard() {
                       )}
                     >
                       {task.source === "project" ? "Project Task" : "Daily Goal"}
-                    </span>
+                    </Badge>
 
                     <Link href={taskHref} className="card-link block">
                       <h4 className="text-sm leading-snug font-bold">{task.title}</h4>
@@ -703,16 +727,15 @@ export function WorkspaceDashboard() {
                   </div>
 
                   <div className="mt-4 flex items-center justify-between gap-2 pt-2 text-[11px]">
-                    <span
+                    <Badge
+                      variant={highlight ? "secondary" : "outline"}
                       className={cn(
-                        "rounded-full px-2.5 py-1 font-medium capitalize",
-                        highlight
-                          ? "bg-black/15 text-neutral-950"
-                          : "border-border bg-background/60 border"
+                        "capitalize",
+                        highlight && "bg-black/15 text-neutral-950"
                       )}
                     >
                       {task.status.replace("_", " ")}
-                    </span>
+                    </Badge>
                     <span
                       className={cn(
                         "font-mono capitalize",

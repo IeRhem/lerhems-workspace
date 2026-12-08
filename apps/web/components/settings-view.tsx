@@ -3,10 +3,32 @@
 import * as React from "react"
 import { useTheme } from "next-themes"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+
+const THRESHOLD_LABELS: Record<string, string> = {
+  manual: "Manual Review (Recommended — 1-click Approve/Dismiss)",
+  "0.95": "Auto-complete at >= 95% confidence",
+  "0.9": "Auto-complete at >= 90% confidence",
+  "0.85": "Auto-complete at >= 85% confidence",
+}
 
 export function SettingsView() {
   const { theme, setTheme } = useTheme()
@@ -87,125 +109,163 @@ export function SettingsView() {
         </div>
 
         {savedBanner && (
-          <div className="border-primary/30 bg-primary/10 text-primary rounded-xl border px-3.5 py-2 text-xs">
-            {savedBanner}
-          </div>
+          <Card className="bg-primary/10 text-primary rounded-xl px-4 py-2.5 ring-primary/30">
+            <p className="text-xs font-medium">{savedBanner}</p>
+          </Card>
         )}
 
         <div className="grid gap-4 md:grid-cols-2">
-          {/* Theme */}
-          <section className="border-border bg-card space-y-3 rounded-2xl border p-5">
-            <div>
-              <h2 className="text-sm font-semibold">Appearance</h2>
-              <p className="text-muted-foreground text-xs">
+          <Card className="rounded-2xl py-5 [--card-spacing:--spacing(5)]">
+            <CardHeader>
+              <CardTitle>Appearance</CardTitle>
+              <CardDescription>
                 Switch between dark, light, or system theme (or press{" "}
                 <kbd className="border-border rounded border px-1">d</kbd> anytime).
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-2">
               {(["dark", "light", "system"] as const).map((option) => (
                 <Button
                   key={option}
                   size="sm"
                   variant={theme === option ? "default" : "outline"}
+                  className="rounded-full capitalize"
                   onClick={() => updateThemePreference(option)}
                 >
-                  <span className="capitalize">{option}</span>
+                  {option}
                 </Button>
               ))}
-            </div>
-          </section>
+            </CardContent>
+          </Card>
 
-          {/* Gemini AI Verification */}
-          <section className="border-border bg-card space-y-3 rounded-2xl border p-5">
-            <div>
-              <h2 className="text-sm font-semibold">Gemini Commit Verification</h2>
-              <p className="text-muted-foreground text-xs">
+          <Card className="rounded-2xl py-5 [--card-spacing:--spacing(5)]">
+            <CardHeader>
+              <CardTitle>Gemini Commit Verification</CardTitle>
+              <CardDescription>
                 Explicit keys like <code className="font-mono">CORE-12</code> always auto-complete.
                 Choose how untagged commits matched by Gemini are handled.
-              </p>
-            </div>
-            {isAuthenticated ? (
-              <select
-                value={currentThreshold}
-                onChange={(e) => updateAutoApprove(e.target.value)}
-                className="border-border bg-background w-full rounded-xl border px-3 py-2 text-xs"
-              >
-                <option value="manual">Manual Review (Recommended — 1-click Approve/Dismiss)</option>
-                <option value="0.95">Auto-complete at &gt;= 95% confidence</option>
-                <option value="0.9">Auto-complete at &gt;= 90% confidence</option>
-                <option value="0.85">Auto-complete at &gt;= 85% confidence</option>
-              </select>
-            ) : (
-              <p className="text-muted-foreground text-xs">
-                Sign in with GitHub to customize AI verification rules.
-              </p>
-            )}
-          </section>
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isAuthenticated ? (
+                <Select
+                  value={currentThreshold}
+                  onValueChange={(val) => {
+                    if (val) void updateAutoApprove(val)
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-full rounded-xl">
+                    <SelectValue>{THRESHOLD_LABELS[currentThreshold] ?? currentThreshold}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="manual">
+                      Manual Review (Recommended — 1-click Approve/Dismiss)
+                    </SelectItem>
+                    <SelectItem value="0.95">Auto-complete at &gt;= 95% confidence</SelectItem>
+                    <SelectItem value="0.9">Auto-complete at &gt;= 90% confidence</SelectItem>
+                    <SelectItem value="0.85">Auto-complete at &gt;= 85% confidence</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="text-muted-foreground text-xs">
+                  Sign in with GitHub to customize AI verification rules.
+                </p>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
-        {/* Integration Readiness & GitHub Webhook */}
-        <section className="border-border bg-card space-y-4 rounded-2xl border p-5">
-          <div>
-            <h2 className="text-sm font-semibold">GitHub Webhook &amp; Integrations</h2>
-            <p className="text-muted-foreground text-xs">
+        <Card className="rounded-2xl py-5 [--card-spacing:--spacing(5)]">
+          <CardHeader>
+            <CardTitle>GitHub Webhook &amp; Integrations</CardTitle>
+            <CardDescription>
               Configure your GitHub repository or GitHub App webhook to receive real-time push
               events.
-            </p>
-          </div>
+            </CardDescription>
+          </CardHeader>
 
-          {!isAuthenticated ? (
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-muted-foreground text-xs">
-                Sign in with GitHub to inspect integration readiness and your webhook URL.
-              </p>
-              <a href="/api/v1/auth/github/login">
-                <Button size="sm">Login with GitHub</Button>
-              </a>
-            </div>
-          ) : integrations ? (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="border-border bg-background rounded-xl border p-3 text-xs">
-                  <p className="text-muted-foreground">GitHub OAuth</p>
-                  <p className="mt-1 font-semibold">
-                    {integrations.github_oauth_configured ? "Configured" : "Missing Client ID/Secret"}
-                  </p>
+          <CardContent>
+            {!isAuthenticated ? (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-muted-foreground text-xs">
+                  Sign in with GitHub to inspect integration readiness and your webhook URL.
+                </p>
+                <a href="/api/v1/auth/github/login">
+                  <Button size="sm" className="rounded-full">
+                    Login with GitHub
+                  </Button>
+                </a>
+              </div>
+            ) : integrations ? (
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Card className="bg-background rounded-xl p-3">
+                    <p className="text-muted-foreground text-xs">GitHub OAuth</p>
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold">
+                        {integrations.github_oauth_configured ? "Configured" : "Not configured"}
+                      </span>
+                      <Badge
+                        variant={integrations.github_oauth_configured ? "default" : "destructive"}
+                      >
+                        {integrations.github_oauth_configured ? "Ready" : "Missing"}
+                      </Badge>
+                    </div>
+                  </Card>
+
+                  <Card className="bg-background rounded-xl p-3">
+                    <p className="text-muted-foreground text-xs">
+                      Gemini ({integrations.gemini_model})
+                    </p>
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold">
+                        {integrations.gemini_configured ? "Configured" : "Not configured"}
+                      </span>
+                      <Badge variant={integrations.gemini_configured ? "default" : "destructive"}>
+                        {integrations.gemini_configured ? "Ready" : "Missing"}
+                      </Badge>
+                    </div>
+                  </Card>
+
+                  <Card className="bg-background rounded-xl p-3">
+                    <p className="text-muted-foreground text-xs">Webhook HMAC Secret</p>
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <span className="text-xs font-semibold">
+                        {integrations.webhook_secret_configured ? "Configured" : "Not configured"}
+                      </span>
+                      <Badge
+                        variant={
+                          integrations.webhook_secret_configured ? "default" : "destructive"
+                        }
+                      >
+                        {integrations.webhook_secret_configured ? "Ready" : "Missing"}
+                      </Badge>
+                    </div>
+                  </Card>
                 </div>
-                <div className="border-border bg-background rounded-xl border p-3 text-xs">
-                  <p className="text-muted-foreground">Gemini ({integrations.gemini_model})</p>
-                  <p className="mt-1 font-semibold">
-                    {integrations.gemini_configured ? "Configured" : "Missing GEMINI_API_KEY"}
-                  </p>
-                </div>
-                <div className="border-border bg-background rounded-xl border p-3 text-xs">
-                  <p className="text-muted-foreground">Webhook HMAC Secret</p>
-                  <p className="mt-1 font-semibold">
-                    {integrations.webhook_secret_configured
-                      ? "Configured"
-                      : "Missing GITHUB_WEBHOOK_SECRET"}
-                  </p>
+
+                <div className="border-border bg-background flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-muted-foreground text-[11px]">
+                      Payload URL (POST, application/json)
+                    </p>
+                    <p className="truncate font-mono text-xs">{integrations.webhook_url}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl"
+                    onClick={() => copyWebhookUrl(integrations.webhook_url)}
+                  >
+                    {copiedWebhook ? "Copied!" : "Copy URL"}
+                  </Button>
                 </div>
               </div>
-
-              <div className="border-border bg-background flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="text-muted-foreground text-[11px]">Payload URL (POST, application/json)</p>
-                  <p className="truncate font-mono text-xs">{integrations.webhook_url}</p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => copyWebhookUrl(integrations.webhook_url)}
-                >
-                  {copiedWebhook ? "Copied!" : "Copy URL"}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-xs">Checking integration status...</p>
-          )}
-        </section>
+            ) : (
+              <p className="text-muted-foreground text-xs">Checking integration status...</p>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </WorkspaceShell>
   )

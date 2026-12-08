@@ -3,6 +3,17 @@
 import * as React from "react"
 import Link from "next/link"
 import type { components } from "@workspace/api-client"
+import { Badge } from "@workspace/ui/components/badge"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui/components/card"
+import { Progress } from "@workspace/ui/components/progress"
 import { cn } from "@workspace/ui/lib/utils"
 
 import { ArrowUpRightIcon, BellIcon } from "@/components/icons"
@@ -66,20 +77,16 @@ export function FeaturedLimeProjectCard({
         )}
       </div>
 
-      <div className="space-y-2.5">
-        <div className="space-y-1.5">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-950/15">
-            <div
-              className="h-full rounded-full bg-neutral-950 transition-all"
-              style={{ width: `${Math.min(100, Math.max(8, project.progress_percent))}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-xs font-medium text-neutral-900">
-            <span>
-              Project progress ({project.completed_tasks}/{project.total_tasks})
-            </span>
-            <span className="font-mono font-bold">{project.progress_percent}%</span>
-          </div>
+      <div className="space-y-1.5">
+        <Progress
+          value={Math.min(100, Math.max(8, project.progress_percent))}
+          className="[&_[data-slot=progress-indicator]]:bg-neutral-950 [&_[data-slot=progress-track]]:h-2 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-neutral-950/15"
+        />
+        <div className="flex items-center justify-between text-xs font-medium text-neutral-900">
+          <span>
+            Project progress ({project.completed_tasks}/{project.total_tasks})
+          </span>
+          <span className="font-mono font-bold">{project.progress_percent}%</span>
         </div>
       </div>
     </NotchedCard>
@@ -109,37 +116,37 @@ export function WeekCalendarWidget({ todayTaskCount }: { todayTaskCount: number 
   }, [todayDayNum])
 
   return (
-    <article className="border-border/80 bg-card flex min-h-[210px] flex-col justify-between rounded-[26px] border p-5">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="font-heading text-lg leading-tight font-bold">Focus Week</h3>
-          <p className="text-muted-foreground mt-0.5 text-xs">
-            {todayTaskCount} active items · Today
-          </p>
+    <Card className="min-h-[210px] justify-between rounded-[26px] py-5 [--card-spacing:--spacing(5)]">
+      <CardHeader>
+        <CardTitle className="text-lg font-bold">Focus Week</CardTitle>
+        <CardDescription>{todayTaskCount} active items · Today</CardDescription>
+        <CardAction>
+          <Badge variant="outline" className="h-6 px-3 text-xs">
+            {monthName}
+          </Badge>
+        </CardAction>
+      </CardHeader>
+
+      <CardContent>
+        <div className="grid grid-cols-6 gap-1.5">
+          {weekDays.map((day) => (
+            <div
+              key={`${day.label}-${day.num}`}
+              className={cn(
+                "flex flex-col items-center justify-center rounded-2xl py-2.5 text-center transition-colors",
+                day.isToday
+                  ? "bg-[#e2ff54] text-neutral-950 shadow-sm"
+                  : "bg-background/60 text-muted-foreground"
+              )}
+            >
+              <span className="font-mono text-sm font-bold">{day.num}</span>
+              <span className="text-[10px] font-medium">{day.label}</span>
+            </div>
+          ))}
         </div>
-        <span className="border-border bg-background/70 rounded-full border px-3 py-1 text-xs font-medium">
-          {monthName}
-        </span>
-      </div>
+      </CardContent>
 
-      <div className="grid grid-cols-6 gap-1.5 py-2">
-        {weekDays.map((day) => (
-          <div
-            key={`${day.label}-${day.num}`}
-            className={cn(
-              "flex flex-col items-center justify-center rounded-2xl py-2.5 text-center transition-colors",
-              day.isToday
-                ? "bg-[#e2ff54] text-neutral-950 shadow-sm"
-                : "bg-background/60 text-muted-foreground"
-            )}
-          >
-            <span className="font-mono text-sm font-bold">{day.num}</span>
-            <span className="text-[10px] font-medium">{day.label}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex items-center gap-2 pt-1">
+      <CardFooter className="gap-2">
         <div className="bg-border h-px flex-1" />
         <div className="flex items-center gap-2">
           {weekDays.map((day) => (
@@ -153,8 +160,8 @@ export function WeekCalendarWidget({ todayTaskCount }: { todayTaskCount: number 
           ))}
         </div>
         <div className="bg-border h-px flex-1" />
-      </div>
-    </article>
+      </CardFooter>
+    </Card>
   )
 }
 
@@ -168,61 +175,62 @@ export function RoadmapGanttWidget({
   const rows = projects.slice(0, 3)
 
   return (
-    <article className="border-border/80 bg-card flex flex-col justify-between gap-4 rounded-[26px] border p-5">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="font-heading text-lg font-bold">Project Roadmap</h3>
-          <p className="text-muted-foreground text-xs">Live completion velocity across repos</p>
-        </div>
-        <Link
-          href="/projects"
-          className="rounded-full bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background transition-opacity hover:opacity-90"
-        >
-          + Add task
-        </Link>
-      </div>
+    <Card className="h-full justify-between rounded-[26px] py-5 [--card-spacing:--spacing(5)]">
+      <CardHeader>
+        <CardTitle className="text-lg font-bold">Project Roadmap</CardTitle>
+        <CardDescription>Live completion velocity across repos</CardDescription>
+        <CardAction>
+          <Link
+            href="/projects"
+            className="bg-foreground text-background inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold transition-opacity hover:opacity-90"
+          >
+            + Add task
+          </Link>
+        </CardAction>
+      </CardHeader>
 
-      <div className="relative space-y-2.5 py-1">
-        {/* Vertical today marker */}
-        <div className="pointer-events-none absolute top-0 bottom-0 left-[68%] z-10 w-px bg-foreground/40">
-          <span className="bg-foreground absolute -top-1 -left-1 size-2 rounded-full" />
-        </div>
+      <CardContent>
+        <div className="relative space-y-2.5 py-1">
+          <div className="bg-foreground/40 pointer-events-none absolute top-0 bottom-0 left-[68%] z-10 w-px">
+            <span className="bg-foreground absolute -top-1 -left-1 size-2 rounded-full" />
+          </div>
 
-        {rows.length === 0 ? (
-          <p className="text-muted-foreground py-4 text-xs">
-            Create a project to populate your roadmap timeline.
-          </p>
-        ) : (
-          rows.map((proj, idx) => {
-            const widthPct = Math.max(24, Math.min(100, proj.progress_percent || 28))
-            const isLime = idx === 0
-            const isOrange = idx === 1
-            return (
-              <Link
-                key={proj.id}
-                href={isAuthenticated ? `/projects/${proj.id}` : "/projects"}
-                className="bg-roadmap-stripes border-border/60 relative flex h-9 items-center overflow-hidden rounded-full border px-1"
-              >
-                <div
-                  className={cn(
-                    "flex h-7 items-center justify-between rounded-full px-3 text-xs font-semibold transition-all",
-                    isLime
-                      ? "bg-[#e2ff54] text-neutral-950"
-                      : isOrange
-                        ? "bg-[#ff9c38] text-neutral-950"
-                        : "bg-foreground/15 text-foreground"
-                  )}
-                  style={{ width: `${widthPct}%` }}
+          {rows.length === 0 ? (
+            <p className="text-muted-foreground py-4 text-xs">
+              Create a project to populate your roadmap timeline.
+            </p>
+          ) : (
+            rows.map((proj, idx) => {
+              const widthPct = Math.max(24, Math.min(100, proj.progress_percent || 28))
+              const isLime = idx === 0
+              const isOrange = idx === 1
+              return (
+                <Link
+                  key={proj.id}
+                  href={isAuthenticated ? `/projects/${proj.id}` : "/projects"}
+                  className="bg-roadmap-stripes border-border/60 relative flex h-9 items-center overflow-hidden rounded-full border px-1"
                 >
-                  <span className="truncate">{proj.name}</span>
-                  <span className="ml-2 font-mono text-[11px]">{proj.progress_percent}%</span>
-                </div>
-              </Link>
-            )
-          })
-        )}
-      </div>
-    </article>
+                  <div
+                    className={cn(
+                      "flex h-7 items-center justify-between rounded-full px-3 text-xs font-semibold transition-all",
+                      isLime
+                        ? "bg-[#e2ff54] text-neutral-950"
+                        : isOrange
+                          ? "bg-[#ff9c38] text-neutral-950"
+                          : "bg-foreground/15 text-foreground"
+                    )}
+                    style={{ width: `${widthPct}%` }}
+                  >
+                    <span className="truncate">{proj.name}</span>
+                    <span className="ml-2 font-mono text-[11px]">{proj.progress_percent}%</span>
+                  </div>
+                </Link>
+              )
+            })
+          )}
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -234,18 +242,18 @@ export function VelocitySparklineWidget({
   tasksDone: number
 }) {
   return (
-    <article className="flex flex-col justify-between rounded-[26px] border border-white/10 bg-[#121212] p-5 text-white">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-xs font-medium text-neutral-400">Velocity</p>
-          <p className="font-heading mt-0.5 text-lg font-bold">Proof of Work</p>
-        </div>
-        <span className="rounded-full bg-[#e2ff54] px-2.5 py-0.5 font-mono text-[11px] font-bold text-neutral-950">
-          +{commitsMatched} git
-        </span>
-      </div>
+    <Card className="h-full justify-between rounded-[26px] bg-[#121212] py-5 text-white ring-white/10 [--card-spacing:--spacing(5)]">
+      <CardHeader>
+        <CardDescription className="text-neutral-400">Velocity</CardDescription>
+        <CardTitle className="text-lg font-bold text-white">Proof of Work</CardTitle>
+        <CardAction>
+          <Badge className="bg-[#e2ff54] font-mono text-[11px] font-bold text-neutral-950">
+            +{commitsMatched} git
+          </Badge>
+        </CardAction>
+      </CardHeader>
 
-      <div className="relative my-2">
+      <CardContent>
         <svg viewBox="0 0 220 74" className="h-20 w-full overflow-visible" aria-hidden="true">
           <defs>
             <linearGradient id="limeGlow" x1="0" y1="0" x2="0" y2="1">
@@ -266,12 +274,12 @@ export function VelocitySparklineWidget({
           />
           <circle cx="154" cy="22" r="4.5" fill="#121212" stroke="#e2ff54" strokeWidth="2.5" />
         </svg>
-      </div>
+      </CardContent>
 
-      <div className="flex items-center justify-between text-xs text-neutral-400">
+      <CardFooter className="justify-between text-xs text-neutral-400">
         <span>7d shipped</span>
         <span className="font-mono font-semibold text-white">{tasksDone} tasks done</span>
-      </div>
-    </article>
+      </CardFooter>
+    </Card>
   )
 }
