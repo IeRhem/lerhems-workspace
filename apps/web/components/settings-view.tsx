@@ -157,7 +157,7 @@ export function SettingsView() {
                   <SelectTrigger className="h-9 w-full rounded-xl">
                     <SelectValue>{THRESHOLD_LABELS[currentThreshold] ?? currentThreshold}</SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent alignItemWithTrigger={false}>
                     <SelectItem value="manual">
                       Manual Review (Recommended — 1-click Approve/Dismiss)
                     </SelectItem>

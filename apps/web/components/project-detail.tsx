@@ -25,6 +25,7 @@ import {
 import { Switch } from "@workspace/ui/components/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
+import { DatePicker } from "@/components/date-picker"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 
@@ -344,7 +345,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 <SelectTrigger className="h-8 w-32 rounded-xl">
                   <SelectValue>{PROJECT_STATUS_LABELS[project.status]}</SelectValue>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent alignItemWithTrigger={false}>
                   <SelectItem value="active">Active</SelectItem>
                   <SelectItem value="paused">Paused</SelectItem>
                   <SelectItem value="completed">Completed</SelectItem>
@@ -533,7 +534,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   <SelectTrigger className="h-8 w-full rounded-xl">
                     <SelectValue>{PRIORITY_LABELS[taskPriority]}</SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent alignItemWithTrigger={false}>
                     <SelectItem value="low">Low</SelectItem>
                     <SelectItem value="medium">Medium</SelectItem>
                     <SelectItem value="high">High</SelectItem>
@@ -542,11 +543,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 </Select>
 
                 <div className="flex gap-2">
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={taskDueDate}
-                    onChange={(e) => setTaskDueDate(e.target.value)}
-                    className="h-8 rounded-xl"
+                    onChange={setTaskDueDate}
+                    placeholder="Due date"
+                    allowClear
                   />
                   {(goalsQuery.data ?? []).length > 0 && (
                     <Select
@@ -558,7 +559,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       <SelectTrigger className="h-8 max-w-36 rounded-xl">
                         <SelectValue>{selectedGoalTitle}</SelectValue>
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent alignItemWithTrigger={false}>
                         <SelectItem value="none">No goal</SelectItem>
                         {(goalsQuery.data ?? []).map((goal) => (
                           <SelectItem key={goal.id} value={goal.id}>
@@ -670,7 +671,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                         <SelectTrigger className="h-8 w-32 rounded-xl">
                           <SelectValue>{TASK_STATUS_LABELS[task.status]}</SelectValue>
                         </SelectTrigger>
-                        <SelectContent>
+                        <SelectContent alignItemWithTrigger={false}>
                           <SelectItem value="todo">Todo</SelectItem>
                           <SelectItem value="in_progress">In Progress</SelectItem>
                           <SelectItem value="needs_review">Needs Review</SelectItem>

@@ -17,6 +17,7 @@ import {
 } from "@workspace/ui/components/select"
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
+import { DatePicker } from "@/components/date-picker"
 import { GoalsCanvas } from "@/components/goals-canvas"
 import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
 import { WorkspaceShell } from "@/components/workspace-shell"
@@ -391,7 +392,7 @@ function GoalNodeCard({
               <SelectTrigger className="h-8 w-40 rounded-xl">
                 <SelectValue>{METRIC_LABELS[childMetric]}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false}>
                 <SelectItem value="boolean">Checkbox</SelectItem>
                 <SelectItem value="numeric">Numeric target</SelectItem>
                 <SelectItem value="rollup">Rollup from children</SelectItem>
@@ -417,7 +418,7 @@ function GoalNodeCard({
               <SelectTrigger className="h-8 w-28 rounded-xl">
                 <SelectValue>{PRIORITY_LABELS[childPriority]}</SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false}>
                 <SelectItem value="low">Low</SelectItem>
                 <SelectItem value="medium">Medium</SelectItem>
                 <SelectItem value="high">High</SelectItem>
@@ -696,7 +697,7 @@ export function GoalsManager() {
                 <SelectTrigger className="h-8 w-full rounded-xl">
                   <SelectValue>{HORIZON_LABELS[horizon]}</SelectValue>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent alignItemWithTrigger={false}>
                   <SelectItem value="yearly">Yearly</SelectItem>
                   <SelectItem value="monthly">Monthly</SelectItem>
                   <SelectItem value="weekly">Weekly</SelectItem>
@@ -722,7 +723,7 @@ export function GoalsManager() {
                 <SelectTrigger className="h-8 w-full rounded-xl">
                   <SelectValue>{METRIC_LABELS[metricType]}</SelectValue>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent alignItemWithTrigger={false}>
                   <SelectItem value="rollup">Rollup from children</SelectItem>
                   <SelectItem value="boolean">Checkbox</SelectItem>
                   <SelectItem value="numeric">Numeric target</SelectItem>
@@ -749,7 +750,7 @@ export function GoalsManager() {
                   <SelectTrigger className="h-8 w-full rounded-xl">
                     <SelectValue>{PRIORITY_LABELS[priority]}</SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent alignItemWithTrigger={false}>
                     <SelectItem value="low">Low</SelectItem>
                     <SelectItem value="medium">Medium</SelectItem>
                     <SelectItem value="high">High</SelectItem>
@@ -759,19 +760,17 @@ export function GoalsManager() {
               )}
 
               <div className="flex gap-1.5">
-                <Input
-                  type="date"
+                <DatePicker
                   value={periodStart}
-                  onChange={(e) => setPeriodStart(e.target.value)}
-                  className="h-8 rounded-xl px-2 text-[11px]"
-                  required
+                  onChange={setPeriodStart}
+                  placeholder="Start"
+                  className="text-[11px]"
                 />
-                <Input
-                  type="date"
+                <DatePicker
                   value={periodEnd}
-                  onChange={(e) => setPeriodEnd(e.target.value)}
-                  className="h-8 rounded-xl px-2 text-[11px]"
-                  required
+                  onChange={setPeriodEnd}
+                  placeholder="End"
+                  className="text-[11px]"
                 />
               </div>
 

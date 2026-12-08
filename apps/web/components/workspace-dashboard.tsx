@@ -404,7 +404,7 @@ export function WorkspaceDashboard() {
                 <SelectTrigger className="h-8 w-28 rounded-full px-3">
                   <SelectValue>{PRIORITY_LABELS[quickPriority]}</SelectValue>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent alignItemWithTrigger={false}>
                   <SelectItem value="urgent">Urgent</SelectItem>
                   <SelectItem value="high">High</SelectItem>
                   <SelectItem value="medium">Medium</SelectItem>
