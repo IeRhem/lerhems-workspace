@@ -1,4 +1,4 @@
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { DM_Sans, Geist_Mono, Inter } from "next/font/google"
 
 import "@workspace/ui/globals.css"
@@ -11,6 +11,10 @@ const fontMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
 })
+
+export const viewport: Viewport = {
+  colorScheme: "dark light",
+}
 
 export const metadata: Metadata = {
   title: "Workspace — Projects, Goals & GitHub Proof-of-Work",

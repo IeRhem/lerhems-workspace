@@ -7,6 +7,14 @@ import type { components } from "@workspace/api-client"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
+import {
+  FeaturedLimeProjectCard,
+  RoadmapGanttWidget,
+  VelocitySparklineWidget,
+  WeekCalendarWidget,
+} from "@/components/bento-widgets"
+import { ArrowUpRightIcon, BellIcon } from "@/components/icons"
+import { NotchedCard } from "@/components/notched-card"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 
@@ -25,15 +33,15 @@ const PREVIEW_DASHBOARD: DashboardData = {
       user_id: "00000000-0000-0000-0000-000000000001",
       name: "Workspace Core",
       key_prefix: "CORE",
-      description: "FastAPI backend, Neon Postgres schema, and GitHub webhook sync.",
-      accent_color: "#84cc16",
+      description: "FastAPI backend, Postgres schema, and GitHub webhook commit sync.",
+      accent_color: "#e2ff54",
       status: "active",
       is_public: true,
       public_slug: "core-roadmap",
       created_at: "2026-12-01T10:00:00Z",
       total_tasks: 12,
-      completed_tasks: 8,
-      progress_percent: 66.7,
+      completed_tasks: 9,
+      progress_percent: 75.0,
       repos: [
         {
           id: "00000000-0000-0000-0000-000000000201",
@@ -51,14 +59,14 @@ const PREVIEW_DASHBOARD: DashboardData = {
       name: "Gemini Matcher",
       key_prefix: "AI",
       description: "Tier 2 semantic commit-to-task verification using Gemini Flash.",
-      accent_color: "#f59e0b",
+      accent_color: "#ff9c38",
       status: "active",
       is_public: false,
       public_slug: null,
       created_at: "2026-12-02T10:00:00Z",
       total_tasks: 8,
-      completed_tasks: 6,
-      progress_percent: 75.0,
+      completed_tasks: 5,
+      progress_percent: 62.5,
       repos: [
         {
           id: "00000000-0000-0000-0000-000000000202",
@@ -179,6 +187,24 @@ const PREVIEW_DASHBOARD: DashboardData = {
   ],
 }
 
+function FiveDotMeter({ percent }: { percent: number }) {
+  const lit = Math.round((Math.min(100, Math.max(0, percent)) / 100) * 5)
+  const palette = ["bg-[#ff9c38]", "bg-[#ff9c38]", "bg-[#e2ff54]", "bg-emerald-400", "bg-emerald-400"]
+  return (
+    <div className="flex items-center gap-1" aria-label={`${percent}% complete`}>
+      {Array.from({ length: 5 }, (_, idx) => (
+        <span
+          key={idx}
+          className={cn(
+            "size-2 rounded-full",
+            idx < lit ? palette[idx] : "bg-muted-foreground/25"
+          )}
+        />
+      ))}
+    </div>
+  )
+}
+
 export function WorkspaceDashboard() {
   const queryClient = useQueryClient()
   const [projectFilter, setProjectFilter] = React.useState<"all" | "active" | "synced" | "public">(
@@ -233,6 +259,8 @@ export function WorkspaceDashboard() {
     return task.priority === priorityFilter
   })
 
+  const featuredProject = activeData.projects[0]
+
   async function handleReview(linkId: string, decision: "approve" | "dismiss") {
     if (!isAuthenticated) {
       setDismissedPreviewIds((prev) => [...prev, linkId])
@@ -271,57 +299,68 @@ export function WorkspaceDashboard() {
     setQuickTitle("")
     setShowQuickTask(false)
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+    await queryClient.invalidateQueries({ queryKey: ["goals-tree"] })
   }
 
   return (
-    <WorkspaceShell onNewTask={() => setShowQuickTask((prev) => !prev)}>
-      <div className="flex flex-col gap-6">
-        {/* Top title + KPI strip */}
-        <section className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <h1 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">
-                WORKSPACE
-              </h1>
-              {!isAuthenticated && (
-                <span className="border-border bg-card text-muted-foreground rounded-full border px-2.5 py-0.5 text-[11px]">
-                  Interactive Preview · Sign in with GitHub to sync live repos
-                </span>
-              )}
-            </div>
-            <p className="text-muted-foreground text-xs md:text-sm">
-              Track software projects with GitHub commit verification alongside your Yearly → Daily
-              personal goals.
-            </p>
+    <WorkspaceShell>
+      <div className="flex flex-col gap-7">
+        {/* Hero Header Row matching Image 1 */}
+        <section className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="flex flex-wrap items-center gap-4">
+            <h1 className="font-heading text-3xl font-extrabold tracking-tight uppercase md:text-4xl">
+              W<span className="text-[#ff9c38]">O</span>RKSPACE
+            </h1>
+            <button
+              type="button"
+              onClick={() => setShowQuickTask((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-neutral-950 shadow-xs transition-transform hover:scale-[1.02]"
+            >
+              <span>+</span> New Task
+            </button>
+            {!isAuthenticated && (
+              <span className="border-border bg-card text-muted-foreground rounded-full border px-3 py-1 text-[11px]">
+                Preview Mode · Sign in with GitHub to sync live repos
+              </span>
+            )}
           </div>
 
-          <div className="grid grid-cols-3 gap-3 sm:gap-5">
-            <div className="border-border bg-card rounded-2xl border px-3.5 py-2.5">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold tabular-nums">
-                  {activeData.kpis.active_projects}
+          {/* Bold KPI Counters with delta pills (Image 1) */}
+          <div className="flex flex-wrap items-center gap-6 sm:gap-8">
+            <div className="flex items-start gap-2">
+              <span className="text-3xl font-bold tracking-tight tabular-nums">
+                {activeData.kpis.active_projects}
+              </span>
+              <div className="flex flex-col">
+                <span className="inline-flex w-fit items-center rounded-full bg-[#ff9c38]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#ff9c38]">
+                  active
                 </span>
-                <span className="text-primary text-[11px] font-medium">active</span>
+                <span className="text-muted-foreground text-xs">Projects</span>
               </div>
-              <p className="text-muted-foreground text-[11px]">Projects</p>
             </div>
-            <div className="border-border bg-card rounded-2xl border px-3.5 py-2.5">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold tabular-nums">
-                  {activeData.kpis.tasks_completed_this_week}
+
+            <div className="flex items-start gap-2">
+              <span className="text-3xl font-bold tracking-tight tabular-nums">
+                {activeData.kpis.tasks_completed_this_week}
+              </span>
+              <div className="flex flex-col">
+                <span className="inline-flex w-fit items-center rounded-full bg-[#e2ff54]/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#e2ff54]">
+                  7d
                 </span>
-                <span className="text-emerald-400 text-[11px] font-medium">7d</span>
+                <span className="text-muted-foreground text-xs">Tasks Done</span>
               </div>
-              <p className="text-muted-foreground text-[11px]">Tasks Done</p>
             </div>
-            <div className="border-border bg-card rounded-2xl border px-3.5 py-2.5">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold tabular-nums">
-                  {activeData.kpis.commits_matched}
+
+            <div className="flex items-start gap-2">
+              <span className="text-3xl font-bold tracking-tight tabular-nums">
+                {activeData.kpis.commits_matched}
+              </span>
+              <div className="flex flex-col">
+                <span className="inline-flex w-fit items-center rounded-full bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                  git
                 </span>
-                <span className="text-amber-400 text-[11px] font-medium">git</span>
+                <span className="text-muted-foreground text-xs">Matched</span>
               </div>
-              <p className="text-muted-foreground text-[11px]">Commits Matched</p>
             </div>
           </div>
         </section>
@@ -329,7 +368,7 @@ export function WorkspaceDashboard() {
         {showQuickTask && (
           <form
             onSubmit={handleQuickGoalCreate}
-            className="border-primary/30 bg-card flex flex-wrap items-center gap-2 rounded-2xl border p-3"
+            className="border-primary/40 bg-card flex flex-wrap items-center gap-2 rounded-2xl border p-3.5"
           >
             <input
               type="text"
@@ -340,35 +379,80 @@ export function WorkspaceDashboard() {
                   ? "Add a daily goal task for today..."
                   : "Sign in with GitHub to save tasks — type to preview..."
               }
-              className="border-border bg-background min-w-60 flex-1 rounded-xl border px-3 py-1.5 text-xs outline-none"
+              className="border-border bg-background min-w-60 flex-1 rounded-full border px-4 py-2 text-xs outline-none"
             />
             <select
               value={quickPriority}
               onChange={(e) =>
                 setQuickPriority(e.target.value as "low" | "medium" | "high" | "urgent")
               }
-              className="border-border bg-background rounded-xl border px-2.5 py-1.5 text-xs"
+              className="border-border bg-background rounded-full border px-3 py-2 text-xs"
             >
               <option value="urgent">Urgent</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
-            <Button type="submit" size="sm">
+            <Button type="submit" size="sm" className="rounded-full px-4">
               Save Daily Task
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setShowQuickTask(false)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="rounded-full"
+              onClick={() => setShowQuickTask(false)}
+            >
               Cancel
             </Button>
           </form>
         )}
 
+        {/* Bento Overview Row (Image 3 aesthetic) */}
+        <section className="grid gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            {featuredProject ? (
+              <FeaturedLimeProjectCard
+                project={featuredProject}
+                href={isAuthenticated ? `/projects/${featuredProject.id}` : "/projects"}
+              />
+            ) : (
+              <div className="border-border bg-card flex h-full min-h-[210px] flex-col justify-between rounded-[26px] border p-5">
+                <p className="text-sm font-semibold">Create your first project</p>
+                <Link href="/projects">
+                  <Button size="sm" className="rounded-full">
+                    Go to Projects →
+                  </Button>
+                </Link>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-3">
+            <WeekCalendarWidget todayTaskCount={activeData.today_tasks.length} />
+          </div>
+
+          <div className="lg:col-span-3">
+            <RoadmapGanttWidget
+              projects={activeData.projects}
+              isAuthenticated={isAuthenticated}
+            />
+          </div>
+
+          <div className="lg:col-span-2">
+            <VelocitySparklineWidget
+              commitsMatched={activeData.kpis.commits_matched}
+              tasksDone={activeData.kpis.tasks_completed_this_week}
+            />
+          </div>
+        </section>
+
         {/* Verify from Commits Strip (Tier 2 Gemini AI) */}
         {visibleVerifications.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="border-amber-500/40 bg-amber-500/10 text-amber-300 rounded-full border px-3 py-1 text-xs font-medium">
+              <div className="flex items-center gap-2.5">
+                <span className="rounded-full border border-[#ff9c38]/40 bg-[#ff9c38]/10 px-3.5 py-1 text-xs font-semibold text-[#ff9c38]">
                   Verify from Commits ({visibleVerifications.length})
                 </span>
                 <span className="text-muted-foreground hidden text-xs sm:inline">
@@ -379,20 +463,20 @@ export function WorkspaceDashboard() {
 
             <div className="grid gap-3 md:grid-cols-2">
               {visibleVerifications.map((item) => (
-                <div
+                <NotchedCard
                   key={item.link_id}
-                  className="border-amber-500/30 bg-card flex flex-col justify-between gap-3 rounded-2xl border p-4"
+                  variant="dark"
+                  notchActions={
+                    <span className="border-border bg-card rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold text-[#ff9c38]">
+                      {Math.round(item.confidence * 100)}%
+                    </span>
+                  }
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono text-amber-300">
-                        {item.task_key} · {item.project_name}
-                      </span>
-                      <span className="bg-amber-500/15 text-amber-300 rounded-full px-2 py-0.5 font-mono text-[11px]">
-                        {Math.round(item.confidence * 100)}% match
-                      </span>
-                    </div>
-                    <p className="text-sm font-semibold">{item.task_title}</p>
+                  <div className="space-y-2 pr-16">
+                    <p className="font-mono text-xs text-[#ff9c38]">
+                      {item.task_key} · {item.project_name}
+                    </p>
+                    <h3 className="text-sm font-semibold">{item.task_title}</h3>
                     <p className="text-muted-foreground font-mono text-[11px]">
                       {item.commit_sha.slice(0, 7)} — {item.commit_message}
                     </p>
@@ -400,32 +484,37 @@ export function WorkspaceDashboard() {
                       <p className="text-muted-foreground text-xs">{item.ai_reasoning}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button size="sm" onClick={() => handleReview(item.link_id, "approve")}>
+                  <div className="mt-4 flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      className="rounded-full px-3.5"
+                      onClick={() => handleReview(item.link_id, "approve")}
+                    >
                       Approve &amp; Complete
                     </Button>
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="rounded-full"
                       onClick={() => handleReview(item.link_id, "dismiss")}
                     >
                       Dismiss
                     </Button>
                   </div>
-                </div>
+                </NotchedCard>
               ))}
             </div>
           </section>
         )}
 
-        {/* Active Projects Grid */}
-        <section className="space-y-3">
+        {/* Active Projects Section (Image 1 "New leads" style) */}
+        <section className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="border-border bg-card rounded-full border px-3 py-1 text-xs font-medium">
-                Active Projects ({filteredProjects.length})
+            <div className="flex items-center gap-3">
+              <span className="border-border bg-card rounded-full border px-4 py-1.5 text-xs font-semibold">
+                Active Projects <span className="ml-1 text-[#ff9c38]">{filteredProjects.length}</span>
               </span>
-              <Link href="/projects" className="text-primary text-xs hover:underline">
+              <Link href="/projects" className="text-muted-foreground text-xs hover:text-foreground">
                 Manage all →
               </Link>
             </div>
@@ -436,9 +525,9 @@ export function WorkspaceDashboard() {
                   type="button"
                   onClick={() => setProjectFilter(filter)}
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs capitalize transition-colors",
+                    "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
                     projectFilter === filter
-                      ? "border-foreground bg-foreground text-background font-medium"
+                      ? "border-foreground bg-foreground text-background font-semibold"
                       : "border-border bg-card text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -448,73 +537,91 @@ export function WorkspaceDashboard() {
             </div>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-3">
-            {filteredProjects.map((project) => (
-              <Link
-                key={project.id}
-                href={isAuthenticated ? `/projects/${project.id}` : "/projects"}
-                className="border-border bg-card flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-colors hover:border-white/20"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="bg-muted text-foreground rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold">
-                      {project.key_prefix}
-                    </span>
-                    <div className="flex items-center gap-1.5 text-[11px]">
-                      {project.is_public && (
-                        <span className="border-sky-500/30 bg-sky-500/10 text-sky-300 rounded-full border px-2 py-0.5">
-                          Public
-                        </span>
-                      )}
-                      <span className="text-muted-foreground capitalize">{project.status}</span>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {filteredProjects.map((project) => {
+              const targetHref = isAuthenticated ? `/projects/${project.id}` : "/projects"
+              return (
+                <NotchedCard
+                  key={project.id}
+                  variant="dark"
+                  className="hover:border-foreground/25"
+                  notchActions={
+                    <Link
+                      href={targetHref}
+                      aria-label={`Open ${project.name}`}
+                      className="border-border bg-card text-foreground hover:bg-muted flex size-10 items-center justify-center rounded-full border transition-colors"
+                    >
+                      <ArrowUpRightIcon className="size-4" />
+                    </Link>
+                  }
+                >
+                  <div className="space-y-3 pr-14">
+                    <div className="flex items-center gap-2.5">
+                      <span className="bg-muted text-foreground flex size-9 items-center justify-center rounded-full font-mono text-xs font-bold">
+                        {project.key_prefix}
+                      </span>
+                      <div className="min-w-0">
+                        <Link href={targetHref} className="card-link block">
+                          <h3 className="truncate text-base font-semibold">{project.name}</h3>
+                        </Link>
+                        <p className="text-muted-foreground text-xs capitalize">
+                          {project.status} · {project.completed_tasks}/{project.total_tasks} tasks
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <h3 className="text-base font-semibold">{project.name}</h3>
+
                     {project.description && (
-                      <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">
+                      <p className="text-muted-foreground line-clamp-2 text-xs">
                         {project.description}
                       </p>
                     )}
                   </div>
-                </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">
-                      {project.completed_tasks}/{project.total_tasks} tasks
-                    </span>
-                    <span className="font-mono font-medium">{project.progress_percent}%</span>
+                  <div className="mt-4 flex items-end justify-between gap-2 pt-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {project.repos.length > 0 ? (
+                        project.repos.map((r) => (
+                          <span
+                            key={r.id}
+                            className="border-border bg-background/70 text-muted-foreground rounded-full border px-2.5 py-0.5 font-mono text-[10px]"
+                          >
+                            {r.full_name}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="border-border bg-background/70 text-muted-foreground rounded-full border px-2.5 py-0.5 text-[10px]">
+                          No Repo Linked
+                        </span>
+                      )}
+                      {project.is_public && (
+                        <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">
+                          Public
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="text-muted-foreground font-mono text-[10px]">
+                        {project.progress_percent}%
+                      </span>
+                      <FiveDotMeter percent={project.progress_percent} />
+                    </div>
                   </div>
-                  <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-                    <div
-                      className="bg-primary h-full rounded-full transition-all"
-                      style={{ width: `${Math.min(100, project.progress_percent)}%` }}
-                    />
-                  </div>
-                  <div className="text-muted-foreground flex items-center justify-between pt-1 text-[11px]">
-                    <span>
-                      {project.repos.length > 0
-                        ? project.repos.map((r) => r.full_name).join(", ")
-                        : "No GitHub repo linked"}
-                    </span>
-                    <span className="text-primary font-medium">Open →</span>
-                  </div>
-                </div>
-              </Link>
-            ))}
+                </NotchedCard>
+              )
+            })}
           </div>
         </section>
 
-        {/* Today's Tasks Unified Feed */}
-        <section className="space-y-3">
+        {/* Today's Tasks Section (Image 1 "Today's Tasks" with vibrant orange lead card) */}
+        <section className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="border-border bg-card rounded-full border px-3 py-1 text-xs font-medium">
-                Today&apos;s Tasks ({filteredTasks.length})
+            <div className="flex items-center gap-3">
+              <span className="border-border bg-card rounded-full border px-4 py-1.5 text-xs font-semibold">
+                Today&apos;s Tasks <span className="ml-1 text-[#ff9c38]">{filteredTasks.length}</span>
               </span>
-              <Link href="/goals" className="text-primary text-xs hover:underline">
-                View Yearly → Daily Goals →
+              <Link href="/goals" className="text-muted-foreground text-xs hover:text-foreground">
+                Open Goal Canvas →
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -524,9 +631,9 @@ export function WorkspaceDashboard() {
                   type="button"
                   onClick={() => setPriorityFilter(level)}
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs capitalize transition-colors",
+                    "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
                     priorityFilter === level
-                      ? "border-foreground bg-foreground text-background font-medium"
+                      ? "border-foreground bg-foreground text-background font-semibold"
                       : "border-border bg-card text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -536,58 +643,86 @@ export function WorkspaceDashboard() {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {filteredTasks.map((task, idx) => {
-              const highlight = idx === 0 && task.priority === "urgent"
+              const highlight = idx === 0 && (task.priority === "urgent" || task.priority === "high")
+              const taskHref =
+                task.source === "project" && task.project_id && isAuthenticated
+                  ? `/projects/${task.project_id}`
+                  : task.source === "goal"
+                    ? "/goals"
+                    : "/projects"
               return (
-                <div
+                <NotchedCard
                   key={task.id}
-                  className={cn(
-                    "flex flex-col justify-between gap-3 rounded-2xl border p-4",
-                    highlight
-                      ? "border-primary/40 bg-primary text-primary-foreground"
-                      : "border-border bg-card text-card-foreground"
-                  )}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                  variant={highlight ? "orange" : "dark"}
+                  notchActions={
+                    <>
                       <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 font-medium uppercase",
-                          highlight
-                            ? "bg-black/15 text-primary-foreground"
-                            : task.source === "project"
-                              ? "bg-muted text-foreground"
-                              : "bg-emerald-500/15 text-emerald-300"
-                        )}
+                        className="border-border bg-card text-foreground flex size-9 items-center justify-center rounded-full border"
+                        aria-hidden="true"
                       >
-                        {task.source === "project" ? "Project" : "Daily Goal"}
+                        <BellIcon className="size-3.5" />
                       </span>
-                      <span className="font-mono capitalize">{task.priority}</span>
-                    </div>
-                    <h4 className="text-sm leading-snug font-semibold">{task.title}</h4>
+                      <Link
+                        href={taskHref}
+                        aria-label={`Open ${task.title}`}
+                        className="border-border bg-card text-foreground hover:bg-muted flex size-9 items-center justify-center rounded-full border transition-colors"
+                      >
+                        <ArrowUpRightIcon className="size-3.5" />
+                      </Link>
+                    </>
+                  }
+                >
+                  <div className="space-y-2.5 pr-20">
+                    <span
+                      className={cn(
+                        "inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
+                        highlight
+                          ? "bg-black/15 text-neutral-950"
+                          : task.source === "project"
+                            ? "bg-muted text-foreground"
+                            : "bg-emerald-500/15 text-emerald-400"
+                      )}
+                    >
+                      {task.source === "project" ? "Project Task" : "Daily Goal"}
+                    </span>
+
+                    <Link href={taskHref} className="card-link block">
+                      <h4 className="text-sm leading-snug font-bold">{task.title}</h4>
+                    </Link>
+
                     <p
                       className={cn(
                         "text-xs",
-                        highlight ? "text-primary-foreground/80" : "text-muted-foreground"
+                        highlight ? "text-neutral-900/80" : "text-muted-foreground"
                       )}
                     >
                       {task.subtitle}
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="mt-4 flex items-center justify-between gap-2 pt-2 text-[11px]">
                     <span
                       className={cn(
-                        "rounded-full border px-2 py-0.5 capitalize",
-                        highlight ? "border-black/20 bg-black/10" : "border-border bg-background/50"
+                        "rounded-full px-2.5 py-1 font-medium capitalize",
+                        highlight
+                          ? "bg-black/15 text-neutral-950"
+                          : "border-border bg-background/60 border"
                       )}
                     >
                       {task.status.replace("_", " ")}
                     </span>
-                    {task.due_date && <span className="font-mono">{task.due_date}</span>}
+                    <span
+                      className={cn(
+                        "font-mono capitalize",
+                        highlight ? "font-bold text-neutral-950" : "text-muted-foreground"
+                      )}
+                    >
+                      {task.priority}
+                    </span>
                   </div>
-                </div>
+                </NotchedCard>
               )
             })}
           </div>

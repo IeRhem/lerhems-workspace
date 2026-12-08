@@ -3,11 +3,18 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 
+import { ArrowUpRightIcon, CalendarIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
 
 const FOCUS_DURATION_SECONDS = 25 * 60
 
-export function FocusScheduleBar({ isAuthenticated }: { isAuthenticated: boolean }) {
+export function FocusScheduleBar({
+  isAuthenticated,
+  onOpenPalette,
+}: {
+  isAuthenticated: boolean
+  onOpenPalette: () => void
+}) {
   const [secondsLeft, setSecondsLeft] = React.useState(FOCUS_DURATION_SECONDS)
   const [running, setRunning] = React.useState(false)
 
@@ -35,7 +42,7 @@ export function FocusScheduleBar({ isAuthenticated }: { isAuthenticated: boolean
     return () => window.clearInterval(timer)
   }, [running])
 
-  const todayLabel = new Intl.DateTimeFormat("en-US", {
+  const todayLabel = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
   }).format(new Date())
@@ -44,52 +51,60 @@ export function FocusScheduleBar({ isAuthenticated }: { isAuthenticated: boolean
     const tasks = dashboardQuery.data?.today_tasks ?? []
     if (tasks.length === 0) return "Deep Work · Commit Sync"
     const urgent = tasks.find((t) => t.priority === "urgent" || t.priority === "high")
-    const picked = urgent ?? tasks[0]
-    return picked ? picked.title : "Deep Work · Commit Sync"
+    return (urgent ?? tasks[0])?.title ?? "Deep Work · Commit Sync"
   }, [dashboardQuery.data])
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0")
   const secs = String(secondsLeft % 60).padStart(2, "0")
 
   return (
-    <div className="border-border bg-card hidden max-w-xl flex-1 items-center justify-between gap-2.5 rounded-full border px-3 py-1.5 lg:flex">
-      <div className="flex shrink-0 items-center gap-2 text-xs">
-        <span className="text-foreground font-medium">Schedule</span>
-        <span className="border-border bg-muted/60 text-muted-foreground rounded-full border px-2 py-0.5 text-[11px]">
+    <div className="hidden max-w-2xl flex-1 items-center justify-between gap-2 rounded-full border border-black/10 bg-white py-1.5 pr-1.5 pl-4 text-neutral-950 shadow-sm lg:flex">
+      <div className="flex shrink-0 items-center gap-2.5 text-xs">
+        <span className="font-semibold tracking-tight">Your Schedule</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-black/15 px-2.5 py-0.5 text-[11px] font-medium text-neutral-700">
+          <CalendarIcon className="size-3" />
           {todayLabel}
         </span>
       </div>
 
-      <div className="bg-primary/15 border-primary/30 flex min-w-0 flex-1 items-center justify-between gap-2 rounded-full border px-3 py-1 text-[11px]">
-        <span className="text-primary truncate font-medium" title={focusTask}>
+      {/* Warm orange focus track matching Image 1 */}
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-full bg-gradient-to-r from-[#ff9830] to-[#ffb24c] px-2.5 py-1 text-[11px] text-neutral-950">
+        <span className="truncate font-semibold" title={focusTask}>
           {focusTask}
         </span>
-        <span className="text-foreground shrink-0 font-mono font-semibold">
-          {mins}:{secs}
-        </span>
-      </div>
 
-      <div className="flex shrink-0 items-center gap-1">
-        <button
-          type="button"
-          onClick={() => setRunning((prev) => !prev)}
-          className="border-border bg-background hover:bg-muted rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-        >
-          {running ? "Pause" : secondsLeft === FOCUS_DURATION_SECONDS ? "Focus" : "Resume"}
-        </button>
-        {secondsLeft !== FOCUS_DURATION_SECONDS && (
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setRunning(false)
-              setSecondsLeft(FOCUS_DURATION_SECONDS)
-            }}
-            className="text-muted-foreground hover:text-foreground px-1.5 text-[11px]"
+            onClick={() => setRunning((prev) => !prev)}
+            className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-neutral-950 shadow-xs transition-transform hover:scale-105"
+            title={running ? "Pause focus timer" : "Start 25m focus sprint"}
           >
-            Reset
+            {mins}:{secs} · {running ? "Pause" : "Focus"}
           </button>
-        )}
+          {secondsLeft !== FOCUS_DURATION_SECONDS && (
+            <button
+              type="button"
+              onClick={() => {
+                setRunning(false)
+                setSecondsLeft(FOCUS_DURATION_SECONDS)
+              }}
+              className="rounded-full bg-black/15 px-2 py-0.5 text-[10px] font-semibold hover:bg-black/25"
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </div>
+
+      <button
+        type="button"
+        onClick={onOpenPalette}
+        title="Open Command Palette (⌘K)"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full border border-black/15 bg-neutral-50 text-neutral-900 transition-colors hover:bg-neutral-200"
+      >
+        <ArrowUpRightIcon className="size-3.5" />
+      </button>
     </div>
   )
 }

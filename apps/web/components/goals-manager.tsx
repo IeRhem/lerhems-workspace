@@ -6,6 +6,8 @@ import type { components } from "@workspace/api-client"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
+import { GoalsCanvas } from "@/components/goals-canvas"
+import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 
@@ -415,7 +417,9 @@ function GoalNodeCard({
 
 export function GoalsManager() {
   const queryClient = useQueryClient()
+  const [surface, setSurface] = React.useState<"canvas" | "roadmap" | "tree">("canvas")
   const [viewMode, setViewMode] = React.useState<"tree" | GoalHorizon>("tree")
+  const titleInputRef = React.useRef<HTMLInputElement>(null)
   const [horizon, setHorizon] = React.useState<GoalHorizon>("yearly")
   const [title, setTitle] = React.useState("")
   const [metricType, setMetricType] = React.useState<GoalMetricType>("rollup")
@@ -596,23 +600,51 @@ export function GoalsManager() {
           </div>
         </div>
 
-        {/* View filter pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(["tree", "yearly", "monthly", "weekly", "daily"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setViewMode(mode)}
-              className={cn(
-                "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
-                viewMode === mode
-                  ? "border-foreground bg-foreground text-background font-medium"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {mode === "tree" ? "Cascade Tree" : mode}
-            </button>
-          ))}
+        {/* Primary Surface Switcher (Node Canvas | Roadmap | Cascade Tree) + Horizon Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="border-border bg-card inline-flex items-center gap-1 rounded-full border p-1">
+            {(
+              [
+                { id: "canvas", label: "Node Canvas" },
+                { id: "roadmap", label: "Roadmap" },
+                { id: "tree", label: "Cascade Tree" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSurface(tab.id)}
+                className={cn(
+                  "rounded-full px-3.5 py-1 text-xs font-medium transition-colors",
+                  surface === tab.id
+                    ? "bg-[#e2ff54] font-semibold text-neutral-950"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {surface === "tree" && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["tree", "yearly", "monthly", "weekly", "daily"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  className={cn(
+                    "rounded-full border px-3.5 py-1 text-xs capitalize transition-colors",
+                    viewMode === mode
+                      ? "border-foreground bg-foreground text-background font-medium"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {mode === "tree" ? "All Levels" : mode}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {banner && (
@@ -638,6 +670,7 @@ export function GoalsManager() {
             </select>
 
             <input
+              ref={titleInputRef}
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -700,25 +733,42 @@ export function GoalsManager() {
           </form>
         )}
 
-        <div className="space-y-4">
-          {visibleNodes.length === 0 ? (
-            <div className="border-border bg-card text-muted-foreground rounded-2xl border p-6 text-xs">
-              No goals in this horizon yet. Create one above to get started.
-            </div>
-          ) : (
-            visibleNodes.map((root) => (
-              <GoalNodeCard
-                key={root.id}
-                node={root}
-                isAuthenticated={isAuthenticated}
-                onToggleDone={handleToggleDone}
-                onNumericStep={handleNumericStep}
-                onAddChild={handleAddChild}
-                onDeleteGoal={handleDeleteGoal}
-              />
-            ))
-          )}
-        </div>
+        {surface === "canvas" ? (
+          <GoalsCanvas
+            treeNodes={treeNodes}
+            isAuthenticated={isAuthenticated}
+            onToggleDone={handleToggleDone}
+            onNumericStep={handleNumericStep}
+            onFocusCreateForm={() => titleInputRef.current?.focus()}
+            onRefresh={refreshGoals}
+          />
+        ) : surface === "roadmap" ? (
+          <GoalsRoadmapView
+            treeNodes={treeNodes}
+            isAuthenticated={isAuthenticated}
+            onToggleDone={handleToggleDone}
+          />
+        ) : (
+          <div className="space-y-4">
+            {visibleNodes.length === 0 ? (
+              <div className="border-border bg-card text-muted-foreground rounded-2xl border p-6 text-xs">
+                No goals in this horizon yet. Create one above to get started.
+              </div>
+            ) : (
+              visibleNodes.map((root) => (
+                <GoalNodeCard
+                  key={root.id}
+                  node={root}
+                  isAuthenticated={isAuthenticated}
+                  onToggleDone={handleToggleDone}
+                  onNumericStep={handleNumericStep}
+                  onAddChild={handleAddChild}
+                  onDeleteGoal={handleDeleteGoal}
+                />
+              ))
+            )}
+          </div>
+        )}
       </div>
     </WorkspaceShell>
   )

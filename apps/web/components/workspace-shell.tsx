@@ -9,18 +9,24 @@ import { cn } from "@workspace/ui/lib/utils"
 
 import { CommandPalette } from "@/components/command-palette"
 import { FocusScheduleBar } from "@/components/focus-schedule-bar"
+import {
+  BellIcon,
+  FolderIcon,
+  GridIcon,
+  SettingsIcon,
+  TargetGraphIcon,
+} from "@/components/icons"
 import { apiClient } from "@/lib/api"
 
 const navItems = [
-  { href: "/", label: "Workspace", short: "WS" },
-  { href: "/projects", label: "Projects", short: "PR" },
-  { href: "/goals", label: "Goals", short: "GL" },
-  { href: "/settings", label: "Settings", short: "ST" },
+  { href: "/", label: "Workspace", Icon: GridIcon },
+  { href: "/projects", label: "Projects", Icon: FolderIcon },
+  { href: "/goals", label: "Goals", Icon: TargetGraphIcon },
+  { href: "/settings", label: "Settings", Icon: SettingsIcon },
 ]
 
 export function WorkspaceShell({
   children,
-  onNewTask,
 }: {
   children: React.ReactNode
   onNewTask?: () => void
@@ -47,6 +53,18 @@ export function WorkspaceShell({
     },
   })
 
+  const isAuthenticated = Boolean(authQuery.data?.authenticated)
+
+  const dashboardQuery = useQuery({
+    queryKey: ["dashboard"],
+    enabled: isAuthenticated,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/dashboard")
+      if (error) throw error
+      return data
+    },
+  })
+
   async function handleLogout() {
     await apiClient.POST("/api/v1/auth/logout")
     await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
@@ -55,32 +73,30 @@ export function WorkspaceShell({
 
   const isApiOnline = healthQuery.data?.status === "ok"
   const auth = authQuery.data
-  const isAuthenticated = Boolean(auth?.authenticated)
+  const pendingCount = dashboardQuery.data?.kpis.pending_verifications ?? 0
 
   return (
     <div className="bg-background text-foreground flex min-h-svh flex-col">
-      {/* Top schedule & status bar inspired by Workspace command center */}
-      <header className="border-border/80 bg-background/90 sticky top-0 z-30 border-b backdrop-blur">
-        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-4 py-3 md:px-6">
+      {/* Top schedule & status bar inspired by Image 1 */}
+      <header className="bg-background/90 sticky top-0 z-30 backdrop-blur">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3.5 md:px-6">
           <div className="flex items-center gap-3">
             <Link
               href="/"
               className="flex items-center gap-2.5 text-sm font-semibold tracking-tight"
+              title="Workspace Home"
             >
-              <span className="bg-primary text-primary-foreground flex size-8 items-center justify-center rounded-xl font-bold">
+              <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff9c38] to-[#e2ff54] text-base font-extrabold text-neutral-950 shadow-xs">
                 W
-              </span>
-              <span className="font-heading hidden tracking-wide uppercase sm:inline">
-                Workspace
               </span>
             </Link>
 
             <span
               className={cn(
-                "hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium md:inline-flex",
+                "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium xl:inline-flex",
                 isApiOnline
                   ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                  : "border-border bg-muted/60 text-muted-foreground"
+                  : "border-border bg-card text-muted-foreground"
               )}
             >
               <span
@@ -89,46 +105,57 @@ export function WorkspaceShell({
                   isApiOnline ? "bg-emerald-400" : "bg-muted-foreground"
                 )}
               />
-              {isApiOnline ? "FastAPI Connected" : "Preview Mode"}
+              {isApiOnline ? "Live API" : "Preview"}
             </span>
           </div>
 
-          <FocusScheduleBar isAuthenticated={isAuthenticated} />
+          <FocusScheduleBar
+            isAuthenticated={isAuthenticated}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
 
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
               onClick={() => setPaletteOpen(true)}
-              title="Open command palette"
+              title="Command Palette (⌘K)"
+              className="border-border bg-card hover:bg-muted flex size-9 items-center justify-center rounded-full border font-mono text-[11px] font-semibold lg:hidden"
             >
-              <span className="font-mono text-[11px]">⌘K</span>
-            </Button>
+              ⌘K
+            </button>
 
-            {onNewTask ? (
-              <Button size="sm" onClick={onNewTask}>
-                + New Task
-              </Button>
-            ) : (
-              <Link href="/projects">
-                <Button size="sm" variant="outline">
-                  Projects
-                </Button>
-              </Link>
-            )}
+            <Link
+              href="/"
+              title={
+                pendingCount > 0
+                  ? `${pendingCount} commit verification(s) waiting`
+                  : "Notifications"
+              }
+              className="border-border bg-card hover:bg-muted relative flex size-9 items-center justify-center rounded-full border transition-colors"
+            >
+              <BellIcon className="size-4" />
+              {pendingCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#ff9c38]" />
+              )}
+            </Link>
 
             {auth?.authenticated && auth.user ? (
               <div className="flex items-center gap-2">
-                <span className="border-border bg-card hidden rounded-full border px-2.5 py-1 text-xs font-medium sm:inline">
+                <span className="border-border bg-card hidden rounded-full border px-3 py-1.5 text-xs font-medium sm:inline">
                   @{auth.user.username}
                 </span>
-                <Button size="sm" variant="ghost" onClick={handleLogout}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="rounded-full"
+                  onClick={handleLogout}
+                >
                   Sign out
                 </Button>
               </div>
             ) : (
               <a href="/api/v1/auth/github/login">
-                <Button size="sm" variant="outline">
+                <Button size="sm" variant="outline" className="rounded-full px-3.5">
                   Login with GitHub
                 </Button>
               </a>
@@ -143,37 +170,41 @@ export function WorkspaceShell({
         isAuthenticated={isAuthenticated}
       />
 
-      <div className="mx-auto flex w-full max-w-[1400px] flex-1 gap-4 px-4 py-5 md:gap-6 md:px-6">
-        {/* Left compact icon rail */}
-        <aside className="hidden w-14 shrink-0 flex-col items-center gap-2 pt-1 sm:flex">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-4 px-4 py-4 md:gap-6 md:px-6">
+        {/* Left compact circular icon rail matching Image 1 */}
+        <aside className="hidden w-12 shrink-0 flex-col items-center gap-2.5 pt-2 sm:flex">
           {navItems.map((item) => {
-            const active = pathname === item.href
+            const active =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
+            const Icon = item.Icon
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 title={item.label}
+                aria-label={item.label}
                 className={cn(
-                  "flex size-11 flex-col items-center justify-center rounded-2xl border text-[11px] font-semibold transition-colors",
+                  "flex size-11 items-center justify-center rounded-full border transition-all",
                   active
-                    ? "border-primary/40 bg-primary text-primary-foreground shadow-sm"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                    ? "border-[#ff9c38]/60 bg-[#ff9c38]/15 text-[#ff9c38] shadow-xs"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
                 )}
               >
-                {item.short}
+                <Icon className="size-4" />
               </Link>
             )
           })}
           <div className="text-muted-foreground mt-auto pt-4 text-center font-mono text-[10px]">
-            <kbd className="border-border rounded border px-1 py-0.5">d</kbd>
+            <kbd className="border-border rounded border px-1.5 py-0.5">d</kbd>
           </div>
         </aside>
 
-        {/* Mobile top nav */}
+        {/* Mobile nav */}
         <div className="flex min-w-0 flex-1 flex-col gap-5">
           <nav className="flex flex-wrap items-center gap-2 sm:hidden">
             {navItems.map((item) => {
-              const active = pathname === item.href
+              const active =
+                item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)
               return (
                 <Link
                   key={item.href}
@@ -181,7 +212,7 @@ export function WorkspaceShell({
                   className={cn(
                     "rounded-full border px-3 py-1 text-xs font-medium",
                     active
-                      ? "border-primary bg-primary text-primary-foreground"
+                      ? "border-[#ff9c38] bg-[#ff9c38] font-semibold text-neutral-950"
                       : "border-border bg-card text-muted-foreground"
                   )}
                 >
