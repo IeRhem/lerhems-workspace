@@ -21,7 +21,7 @@ from app.schemas.project import (
     ProjectUpdate,
 )
 from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
-from app.services.github_client import list_repo_commits, list_user_repos
+from app.services.github_client import get_commit_detail, list_repo_commits, list_user_repos
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -56,6 +56,7 @@ async def _get_owned_project(
     stmt = (
         select(Project)
         .options(selectinload(Project.repos), selectinload(Project.tasks))
+        .execution_options(populate_existing=True)
         .where(Project.id == project_id, Project.user_id == user_id)
     )
     project = (await db.execute(stmt)).scalar_one_or_none()
@@ -211,6 +212,30 @@ async def attach_project_repo(
     return ProjectRepoRead.model_validate(repo)
 
 
+@router.delete("/{project_id}/repos/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unlink_project_repo(
+    project_id: uuid.UUID,
+    repo_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Unlink a GitHub repository from an owned project."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    repo_stmt = select(ProjectRepo).where(
+        ProjectRepo.id == repo_id,
+        ProjectRepo.project_id == project.id,
+    )
+    repo = (await db.execute(repo_stmt)).scalar_one_or_none()
+    if repo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Linked repository not found",
+        )
+    await db.delete(repo)
+    db.expire(project, ["repos"])
+    await db.commit()
+
+
 @router.post("/{project_id}/sync", response_model=ProjectSyncResponse)
 async def sync_project_commits(
     project_id: uuid.UUID,
@@ -246,6 +271,7 @@ async def sync_project_commits(
     commits_ingested = 0
     tasks_auto_completed = 0
     suggestions_created = 0
+    enriched_count = 0
     now = datetime.now(UTC)
 
     for repo in project.repos:
@@ -262,6 +288,20 @@ async def sync_project_commits(
             if (await db.execute(exists_stmt)).scalar_one_or_none() is not None:
                 continue
 
+            files_changed = item["files_changed"]
+            additions = item["additions"]
+            deletions = item["deletions"]
+            if enriched_count < 10:
+                detail = await get_commit_detail(
+                    access_token=token,
+                    full_name=repo.full_name,
+                    sha=item["sha"],
+                )
+                files_changed = detail["files_changed"]
+                additions = detail["additions"]
+                deletions = detail["deletions"]
+                enriched_count += 1
+
             commit_event = CommitEvent(
                 project_repo_id=repo.id,
                 sha=item["sha"],
@@ -269,9 +309,9 @@ async def sync_project_commits(
                 author_name=item["author_name"],
                 branch=item["branch"],
                 html_url=item["html_url"],
-                files_changed=item["files_changed"],
-                additions=item["additions"],
-                deletions=item["deletions"],
+                files_changed=files_changed,
+                additions=additions,
+                deletions=deletions,
                 committed_at=item["committed_at"],
             )
             db.add(commit_event)

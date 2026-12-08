@@ -170,3 +170,87 @@ async def test_daily_goal_rollover(client: AsyncClient, db_session: AsyncSession
     statuses = {(g["period_start"], g["status"]) for g in goals_resp.json()}
     assert ("2026-12-07", "rolled_over") in statuses
     assert ("2026-12-08", "todo") in statuses
+
+
+async def test_attach_and_unlink_project_repo_with_isolation(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    _, headers_a = await create_user_with_headers(db_session, github_id=4001, username="repo_owner")
+    _, headers_b = await create_user_with_headers(db_session, github_id=4002, username="other_user")
+
+    proj_resp = await client.post(
+        "/api/v1/projects",
+        headers=headers_a,
+        json={"name": "RepoSync", "key_prefix": "RS"},
+    )
+    assert proj_resp.status_code == 201
+    project_id = proj_resp.json()["id"]
+
+    attach_resp = await client.post(
+        f"/api/v1/projects/{project_id}/repos",
+        headers=headers_a,
+        json={
+            "github_repo_id": 777123,
+            "full_name": "repo_owner/workspace",
+            "default_branch": "main",
+        },
+    )
+    assert attach_resp.status_code == 201
+    repo_id = attach_resp.json()["id"]
+
+    # User B cannot unlink User A's repo
+    forbidden_del = await client.delete(
+        f"/api/v1/projects/{project_id}/repos/{repo_id}",
+        headers=headers_b,
+    )
+    assert forbidden_del.status_code == 404
+
+    del_resp = await client.delete(
+        f"/api/v1/projects/{project_id}/repos/{repo_id}",
+        headers=headers_a,
+    )
+    assert del_resp.status_code == 204
+
+    refreshed = await client.get(f"/api/v1/projects/{project_id}", headers=headers_a)
+    assert refreshed.json()["repos"] == []
+
+
+async def test_numeric_goal_auto_status_transition(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    _, headers = await create_user_with_headers(db_session, github_id=5001, username="reader")
+
+    create_resp = await client.post(
+        "/api/v1/goals",
+        headers=headers,
+        json={
+            "horizon": "yearly",
+            "period_start": "2026-01-01",
+            "period_end": "2026-12-31",
+            "title": "Read 12 books",
+            "metric_type": "numeric",
+            "target_value": 12.0,
+            "current_value": 0.0,
+        },
+    )
+    assert create_resp.status_code == 201
+    goal_id = create_resp.json()["id"]
+    assert create_resp.json()["status"] == "todo"
+
+    step_resp = await client.patch(
+        f"/api/v1/goals/{goal_id}",
+        headers=headers,
+        json={"current_value": 4.0},
+    )
+    assert step_resp.status_code == 200
+    assert step_resp.json()["status"] == "in_progress"
+
+    done_resp = await client.patch(
+        f"/api/v1/goals/{goal_id}",
+        headers=headers,
+        json={"current_value": 12.0},
+    )
+    assert done_resp.status_code == 200
+    assert done_resp.json()["status"] == "done"

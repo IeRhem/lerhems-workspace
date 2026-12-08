@@ -107,6 +107,17 @@ async def update_goal(
     updates = payload.model_dump(exclude_unset=True)
     for field, value in updates.items():
         setattr(goal, field, value)
+    if (
+        goal.metric_type == "numeric"
+        and "current_value" in updates
+        and "status" not in updates
+    ):
+        if goal.target_value and goal.current_value >= goal.target_value:
+            goal.status = "done"
+        elif goal.current_value > 0:
+            goal.status = "in_progress"
+        else:
+            goal.status = "todo"
     if goal.is_public and not goal.public_slug:
         goal.public_slug = f"goal-{secrets.token_hex(5)}"
     await db.commit()

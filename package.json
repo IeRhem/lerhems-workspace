@@ -9,7 +9,8 @@
     "format": "turbo format",
     "typecheck": "turbo typecheck",
     "test": "turbo test",
-    "openapi:sync": "pnpm --filter @workspace/api openapi && pnpm --filter @workspace/api-client generate"
+    "openapi:sync": "pnpm --filter @workspace/api openapi && pnpm --filter @workspace/api-client generate",
+    "db:push": "pnpm --filter @workspace/api db:push"
   },
   "devDependencies": {
     "@workspace/eslint-config": "workspace:*",

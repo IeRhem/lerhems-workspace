@@ -422,6 +422,53 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/repos/{repo_id}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Unlink Project Repo",
+        "description": "Unlink a GitHub repository from an owned project.",
+        "operationId": "unlink_project_repo_api_v1_projects__project_id__repos__repo_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Repo Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/sync": {
       "post": {
         "tags": [

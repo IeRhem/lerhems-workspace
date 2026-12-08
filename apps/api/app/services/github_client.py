@@ -134,3 +134,34 @@ async def list_repo_commits(
                 }
             )
         return normalized
+
+
+async def get_commit_detail(access_token: str, full_name: str, sha: str) -> dict[str, Any]:
+    """Fetch changed file paths and diff line stats for a single commit."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"{GITHUB_API_BASE}/repos/{full_name}/commits/{sha}",
+                headers=headers,
+            )
+            if resp.status_code != 200:
+                return {"files_changed": [], "additions": 0, "deletions": 0}
+            data = resp.json()
+    except httpx.HTTPError:
+        return {"files_changed": [], "additions": 0, "deletions": 0}
+
+    files = [
+        str(file_entry["filename"])
+        for file_entry in (data.get("files") or [])
+        if file_entry.get("filename")
+    ]
+    stats = data.get("stats") or {}
+    return {
+        "files_changed": files,
+        "additions": int(stats.get("additions") or 0),
+        "deletions": int(stats.get("deletions") or 0),
+    }

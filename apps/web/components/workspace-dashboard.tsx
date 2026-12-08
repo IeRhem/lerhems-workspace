@@ -450,8 +450,9 @@ export function WorkspaceDashboard() {
 
           <div className="grid gap-3 md:grid-cols-3">
             {filteredProjects.map((project) => (
-              <div
+              <Link
                 key={project.id}
+                href={isAuthenticated ? `/projects/${project.id}` : "/projects"}
                 className="border-border bg-card flex flex-col justify-between gap-4 rounded-2xl border p-4 transition-colors hover:border-white/20"
               >
                 <div className="space-y-2">
@@ -497,9 +498,10 @@ export function WorkspaceDashboard() {
                         ? project.repos.map((r) => r.full_name).join(", ")
                         : "No GitHub repo linked"}
                     </span>
+                    <span className="text-primary font-medium">Open →</span>
                   </div>
                 </div>
-              </div>
+              </Link>
             ))}
           </div>
         </section>
