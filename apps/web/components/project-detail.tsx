@@ -275,9 +275,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   {project.key_prefix}
                 </span>
                 {project.is_public && project.public_slug && (
-                  <span className="border-sky-500/30 bg-sky-500/10 text-sky-300 rounded-full border px-2 py-0.5 text-[11px]">
-                    Public · {project.public_slug}
-                  </span>
+                  <Link
+                    href={`/p/${project.public_slug}`}
+                    className="border-sky-500/30 bg-sky-500/10 text-sky-300 rounded-full border px-2.5 py-0.5 text-[11px] hover:underline"
+                  >
+                    Public Roadmap /p/{project.public_slug} ↗
+                  </Link>
                 )}
               </div>
               <h1 className="font-heading text-2xl font-bold tracking-tight">{project.name}</h1>

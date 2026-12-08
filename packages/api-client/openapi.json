@@ -117,6 +117,68 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Update My Preferences",
+        "description": "Update theme and AI auto-approve preferences for the current user.",
+        "operationId": "update_my_preferences_api_v1_auth_me_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPreferencesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/integrations": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get Integration Status",
+        "description": "Return non-sensitive readiness flags for GitHub, Gemini, and webhooks.",
+        "operationId": "get_integration_status_api_v1_auth_integrations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationStatusResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/logout": {
@@ -1171,6 +1233,92 @@
         }
       }
     },
+    "/api/v1/public/projects/{slug}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Get Public Project Roadmap",
+        "description": "Return a sanitized, read-only public project roadmap by slug.",
+        "operationId": "get_public_project_roadmap_api_v1_public_projects__slug__get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicProjectRoadmap"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/goals/{slug}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Get Public Goal Roadmap",
+        "description": "Return a sanitized, read-only public goal hierarchy by slug.",
+        "operationId": "get_public_goal_roadmap_api_v1_public_goals__slug__get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicGoalRoadmap"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -2139,6 +2287,39 @@
         ],
         "title": "HealthResponse"
       },
+      "IntegrationStatusResponse": {
+        "properties": {
+          "github_oauth_configured": {
+            "type": "boolean",
+            "title": "Github Oauth Configured"
+          },
+          "gemini_configured": {
+            "type": "boolean",
+            "title": "Gemini Configured"
+          },
+          "webhook_secret_configured": {
+            "type": "boolean",
+            "title": "Webhook Secret Configured"
+          },
+          "webhook_url": {
+            "type": "string",
+            "title": "Webhook Url"
+          },
+          "gemini_model": {
+            "type": "string",
+            "title": "Gemini Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "github_oauth_configured",
+          "gemini_configured",
+          "webhook_secret_configured",
+          "webhook_url",
+          "gemini_model"
+        ],
+        "title": "IntegrationStatusResponse"
+      },
       "PendingVerificationRead": {
         "properties": {
           "link_id": {
@@ -2547,6 +2728,266 @@
         },
         "type": "object",
         "title": "ProjectUpdate"
+      },
+      "PublicGoalNode": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "horizon": {
+            "type": "string",
+            "enum": [
+              "yearly",
+              "monthly",
+              "weekly",
+              "daily"
+            ],
+            "title": "Horizon"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "metric_type": {
+            "type": "string",
+            "enum": [
+              "boolean",
+              "numeric",
+              "rollup"
+            ],
+            "title": "Metric Type"
+          },
+          "target_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Value"
+          },
+          "current_value": {
+            "type": "number",
+            "title": "Current Value"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "in_progress",
+              "done",
+              "rolled_over"
+            ],
+            "title": "Status"
+          },
+          "progress_percent": {
+            "type": "number",
+            "title": "Progress Percent"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/PublicGoalNode"
+            },
+            "type": "array",
+            "title": "Children",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "horizon",
+          "period_start",
+          "period_end",
+          "title",
+          "metric_type",
+          "current_value",
+          "status",
+          "progress_percent"
+        ],
+        "title": "PublicGoalNode"
+      },
+      "PublicGoalRoadmap": {
+        "properties": {
+          "public_slug": {
+            "type": "string",
+            "title": "Public Slug"
+          },
+          "owner_username": {
+            "type": "string",
+            "title": "Owner Username"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/PublicGoalNode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "public_slug",
+          "owner_username",
+          "goal"
+        ],
+        "title": "PublicGoalRoadmap"
+      },
+      "PublicProjectRoadmap": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "key_prefix": {
+            "type": "string",
+            "title": "Key Prefix"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "accent_color": {
+            "type": "string",
+            "title": "Accent Color"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "completed",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "public_slug": {
+            "type": "string",
+            "title": "Public Slug"
+          },
+          "owner_username": {
+            "type": "string",
+            "title": "Owner Username"
+          },
+          "total_tasks": {
+            "type": "integer",
+            "title": "Total Tasks"
+          },
+          "completed_tasks": {
+            "type": "integer",
+            "title": "Completed Tasks"
+          },
+          "progress_percent": {
+            "type": "number",
+            "title": "Progress Percent"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTaskRead"
+            },
+            "type": "array",
+            "title": "Tasks",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "key_prefix",
+          "accent_color",
+          "status",
+          "public_slug",
+          "owner_username",
+          "total_tasks",
+          "completed_tasks",
+          "progress_percent"
+        ],
+        "title": "PublicProjectRoadmap"
+      },
+      "PublicTaskRead": {
+        "properties": {
+          "task_key": {
+            "type": "string",
+            "title": "Task Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "in_progress",
+              "needs_review",
+              "done"
+            ],
+            "title": "Status"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ],
+            "title": "Priority"
+          },
+          "completion_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "commit_rule",
+                  "commit_ai"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Source"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_key",
+          "title",
+          "status",
+          "priority"
+        ],
+        "title": "PublicTaskRead"
       },
       "TaskCommitLinkRead": {
         "properties": {
@@ -3163,6 +3604,46 @@
           "priority"
         ],
         "title": "UnifiedTodayTask"
+      },
+      "UserPreferencesUpdate": {
+        "properties": {
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "dark",
+                  "light",
+                  "system"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "ai_auto_approve_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Auto Approve Threshold"
+          },
+          "clear_auto_approve": {
+            "type": "boolean",
+            "title": "Clear Auto Approve",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "UserPreferencesUpdate"
       },
       "UserRead": {
         "properties": {

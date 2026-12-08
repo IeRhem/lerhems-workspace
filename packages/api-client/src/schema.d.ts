@@ -81,6 +81,30 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * Update My Preferences
+         * @description Update theme and AI auto-approve preferences for the current user.
+         */
+        patch: operations["update_my_preferences_api_v1_auth_me_patch"];
+        trace?: never;
+    };
+    "/api/v1/auth/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Integration Status
+         * @description Return non-sensitive readiness flags for GitHub, Gemini, and webhooks.
+         */
+        get: operations["get_integration_status_api_v1_auth_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -466,6 +490,46 @@ export interface paths {
          * @description Ingest signed GitHub webhook events and trigger commit-to-task matching.
          */
         post: operations["github_webhook_api_v1_webhooks_github_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/projects/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Project Roadmap
+         * @description Return a sanitized, read-only public project roadmap by slug.
+         */
+        get: operations["get_public_project_roadmap_api_v1_public_projects__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/goals/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Goal Roadmap
+         * @description Return a sanitized, read-only public goal hierarchy by slug.
+         */
+        get: operations["get_public_goal_roadmap_api_v1_public_goals__slug__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -861,6 +925,19 @@ export interface components {
             /** Service */
             service: string;
         };
+        /** IntegrationStatusResponse */
+        IntegrationStatusResponse: {
+            /** Github Oauth Configured */
+            github_oauth_configured: boolean;
+            /** Gemini Configured */
+            gemini_configured: boolean;
+            /** Webhook Secret Configured */
+            webhook_secret_configured: boolean;
+            /** Webhook Url */
+            webhook_url: string;
+            /** Gemini Model */
+            gemini_model: string;
+        };
         /** PendingVerificationRead */
         PendingVerificationRead: {
             /**
@@ -1039,6 +1116,112 @@ export interface components {
             status?: ("active" | "paused" | "completed" | "archived") | null;
             /** Is Public */
             is_public?: boolean | null;
+        };
+        /** PublicGoalNode */
+        PublicGoalNode: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Horizon
+             * @enum {string}
+             */
+            horizon: "yearly" | "monthly" | "weekly" | "daily";
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Title */
+            title: string;
+            /**
+             * Metric Type
+             * @enum {string}
+             */
+            metric_type: "boolean" | "numeric" | "rollup";
+            /** Target Value */
+            target_value?: number | null;
+            /** Current Value */
+            current_value: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "todo" | "in_progress" | "done" | "rolled_over";
+            /** Progress Percent */
+            progress_percent: number;
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["PublicGoalNode"][];
+        };
+        /** PublicGoalRoadmap */
+        PublicGoalRoadmap: {
+            /** Public Slug */
+            public_slug: string;
+            /** Owner Username */
+            owner_username: string;
+            goal: components["schemas"]["PublicGoalNode"];
+        };
+        /** PublicProjectRoadmap */
+        PublicProjectRoadmap: {
+            /** Name */
+            name: string;
+            /** Key Prefix */
+            key_prefix: string;
+            /** Description */
+            description?: string | null;
+            /** Accent Color */
+            accent_color: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "completed" | "archived";
+            /** Public Slug */
+            public_slug: string;
+            /** Owner Username */
+            owner_username: string;
+            /** Total Tasks */
+            total_tasks: number;
+            /** Completed Tasks */
+            completed_tasks: number;
+            /** Progress Percent */
+            progress_percent: number;
+            /**
+             * Tasks
+             * @default []
+             */
+            tasks: components["schemas"]["PublicTaskRead"][];
+        };
+        /** PublicTaskRead */
+        PublicTaskRead: {
+            /** Task Key */
+            task_key: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "todo" | "in_progress" | "needs_review" | "done";
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "low" | "medium" | "high" | "urgent";
+            /** Completion Source */
+            completion_source?: ("manual" | "commit_rule" | "commit_ai") | null;
+            /** Completed At */
+            completed_at?: string | null;
         };
         /** TaskCommitLinkRead */
         TaskCommitLinkRead: {
@@ -1221,6 +1404,18 @@ export interface components {
             /** Goal Id */
             goal_id?: string | null;
         };
+        /** UserPreferencesUpdate */
+        UserPreferencesUpdate: {
+            /** Theme */
+            theme?: ("dark" | "light" | "system") | null;
+            /** Ai Auto Approve Threshold */
+            ai_auto_approve_threshold?: number | null;
+            /**
+             * Clear Auto Approve
+             * @default false
+             */
+            clear_auto_approve: boolean;
+        };
         /** UserRead */
         UserRead: {
             /**
@@ -1364,6 +1559,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthStatusResponse"];
+                };
+            };
+        };
+    };
+    update_my_preferences_api_v1_auth_me_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_integration_status_api_v1_auth_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationStatusResponse"];
                 };
             };
         };
@@ -2092,6 +2340,68 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_public_project_roadmap_api_v1_public_projects__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProjectRoadmap"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_public_goal_roadmap_api_v1_public_goals__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicGoalRoadmap"];
                 };
             };
             /** @description Validation Error */

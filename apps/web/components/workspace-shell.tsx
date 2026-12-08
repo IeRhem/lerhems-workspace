@@ -7,12 +7,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 
+import { CommandPalette } from "@/components/command-palette"
+import { FocusScheduleBar } from "@/components/focus-schedule-bar"
 import { apiClient } from "@/lib/api"
 
 const navItems = [
   { href: "/", label: "Workspace", short: "WS" },
   { href: "/projects", label: "Projects", short: "PR" },
   { href: "/goals", label: "Goals", short: "GL" },
+  { href: "/settings", label: "Settings", short: "ST" },
 ]
 
 export function WorkspaceShell({
@@ -24,6 +27,7 @@ export function WorkspaceShell({
 }) {
   const pathname = usePathname()
   const queryClient = useQueryClient()
+  const [paletteOpen, setPaletteOpen] = React.useState(false)
 
   const healthQuery = useQuery({
     queryKey: ["api-health"],
@@ -49,13 +53,9 @@ export function WorkspaceShell({
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
   }
 
-  const todayLabel = new Intl.DateTimeFormat("en-US", {
-    day: "numeric",
-    month: "short",
-  }).format(new Date())
-
   const isApiOnline = healthQuery.data?.status === "ok"
   const auth = authQuery.data
+  const isAuthenticated = Boolean(auth?.authenticated)
 
   return (
     <div className="bg-background text-foreground flex min-h-svh flex-col">
@@ -93,22 +93,18 @@ export function WorkspaceShell({
             </span>
           </div>
 
-          {/* Center pill schedule bar */}
-          <div className="border-border bg-card hidden max-w-xl flex-1 items-center justify-between gap-3 rounded-full border px-3 py-1.5 lg:flex">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-foreground font-medium">Your Schedule</span>
-              <span className="border-border bg-muted/60 text-muted-foreground rounded-full border px-2 py-0.5 text-[11px]">
-                {todayLabel}
-              </span>
-            </div>
-            <div className="bg-primary/15 border-primary/30 flex flex-1 items-center justify-between rounded-full border px-3 py-1 text-[11px]">
-              <span className="text-primary font-medium">Deep Work · Commit Sync</span>
-              <span className="text-muted-foreground font-mono">09:00 – 11:30</span>
-            </div>
-            <span className="text-muted-foreground text-[11px]">Focus Ready</span>
-          </div>
+          <FocusScheduleBar isAuthenticated={isAuthenticated} />
 
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setPaletteOpen(true)}
+              title="Open command palette"
+            >
+              <span className="font-mono text-[11px]">⌘K</span>
+            </Button>
+
             {onNewTask ? (
               <Button size="sm" onClick={onNewTask}>
                 + New Task
@@ -141,6 +137,12 @@ export function WorkspaceShell({
         </div>
       </header>
 
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        isAuthenticated={isAuthenticated}
+      />
+
       <div className="mx-auto flex w-full max-w-[1400px] flex-1 gap-4 px-4 py-5 md:gap-6 md:px-6">
         {/* Left compact icon rail */}
         <aside className="hidden w-14 shrink-0 flex-col items-center gap-2 pt-1 sm:flex">
@@ -167,9 +169,9 @@ export function WorkspaceShell({
           </div>
         </aside>
 
-        {/* Mobile bottom/top nav */}
+        {/* Mobile top nav */}
         <div className="flex min-w-0 flex-1 flex-col gap-5">
-          <nav className="flex items-center gap-2 sm:hidden">
+          <nav className="flex flex-wrap items-center gap-2 sm:hidden">
             {navItems.map((item) => {
               const active = pathname === item.href
               return (

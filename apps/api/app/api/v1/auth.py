@@ -11,11 +11,17 @@ from app.core.database import get_db
 from app.core.security import (
     encrypt_secret,
     generate_session_token,
+    get_current_user,
     get_optional_user,
     hash_token,
 )
 from app.models.user import GitHubInstallation, Session, User
-from app.schemas.auth import AuthStatusResponse, UserRead
+from app.schemas.auth import (
+    AuthStatusResponse,
+    IntegrationStatusResponse,
+    UserPreferencesUpdate,
+    UserRead,
+)
 from app.services.github_client import (
     build_github_login_url,
     exchange_code_for_token,
@@ -137,6 +143,39 @@ async def get_auth_status(
         authenticated=True,
         user=UserRead.model_validate(user),
         github_connected=has_github,
+    )
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_my_preferences(
+    payload: UserPreferencesUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserRead:
+    """Update theme and AI auto-approve preferences for the current user."""
+    if payload.theme is not None:
+        current_user.theme = payload.theme
+    if payload.clear_auto_approve:
+        current_user.ai_auto_approve_threshold = None
+    elif payload.ai_auto_approve_threshold is not None:
+        current_user.ai_auto_approve_threshold = payload.ai_auto_approve_threshold
+    await db.commit()
+    await db.refresh(current_user)
+    return UserRead.model_validate(current_user)
+
+
+@router.get("/integrations", response_model=IntegrationStatusResponse)
+async def get_integration_status(
+    current_user: User = Depends(get_current_user),
+) -> IntegrationStatusResponse:
+    """Return non-sensitive readiness flags for GitHub, Gemini, and webhooks."""
+    _ = current_user
+    return IntegrationStatusResponse(
+        github_oauth_configured=bool(settings.github_client_id and settings.github_client_secret),
+        gemini_configured=bool(settings.gemini_api_key),
+        webhook_secret_configured=bool(settings.github_webhook_secret),
+        webhook_url=f"{settings.frontend_url.rstrip('/')}/api/v1/webhooks/github",
+        gemini_model=settings.gemini_model,
     )
 
 
