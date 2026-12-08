@@ -1,17 +1,22 @@
-import { Geist, Geist_Mono, Inter, DM_Sans } from "next/font/google"
+import type { Metadata } from "next"
+import { DM_Sans, Geist_Mono, Inter } from "next/font/google"
 
 import "@workspace/ui/globals.css"
-import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@workspace/ui/lib/utils";
+import { Providers } from "@/components/providers"
+import { cn } from "@workspace/ui/lib/utils"
 
-const dmSansHeading = DM_Sans({subsets:['latin'],variable:'--font-heading'});
-
-const inter = Inter({subsets:['latin'],variable:'--font-sans'})
-
+const dmSansHeading = DM_Sans({ subsets: ["latin"], variable: "--font-heading" })
+const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
 const fontMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
 })
+
+export const metadata: Metadata = {
+  title: "Workspace — Projects, Goals & GitHub Proof-of-Work",
+  description:
+    "Developer-first project & task manager synced with GitHub commits alongside Yearly, Monthly, Weekly, and Daily personal goals.",
+}
 
 export default function RootLayout({
   children,
@@ -22,10 +27,16 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={cn("antialiased", fontMono.variable, "font-sans", inter.variable, dmSansHeading.variable)}
+      className={cn(
+        "antialiased",
+        fontMono.variable,
+        "font-sans",
+        inter.variable,
+        dmSansHeading.variable
+      )}
     >
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   )

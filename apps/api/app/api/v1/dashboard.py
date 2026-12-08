@@ -1,0 +1,140 @@
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.api.v1.projects import _serialize_project
+from app.api.v1.tasks import list_pending_verifications
+from app.core.database import get_db
+from app.core.security import get_current_user
+from app.models.goal import Goal
+from app.models.project import Project, ProjectTask, TaskCommitLink
+from app.models.user import User
+from app.schemas.common import PriorityLevel
+from app.schemas.dashboard import DashboardKPIs, DashboardResponse, UnifiedTodayTask
+
+router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+@router.get("", response_model=DashboardResponse)
+async def get_dashboard(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DashboardResponse:
+    """Return Workspace command center KPIs, projects, today's tasks, and commit verifications."""
+    now = datetime.now(UTC)
+    today = now.date()
+    week_start = now - timedelta(days=7)
+
+    projects_stmt = (
+        select(Project)
+        .options(selectinload(Project.repos), selectinload(Project.tasks))
+        .where(Project.user_id == current_user.id)
+        .order_by(Project.created_at.desc())
+    )
+    projects = list((await db.execute(projects_stmt)).scalars().all())
+    serialized_projects = [_serialize_project(project) for project in projects]
+
+    active_projects = sum(1 for p in projects if p.status == "active")
+
+    done_project_tasks_stmt = (
+        select(func.count(ProjectTask.id))
+        .join(Project, Project.id == ProjectTask.project_id)
+        .where(
+            Project.user_id == current_user.id,
+            ProjectTask.status == "done",
+            ProjectTask.completed_at >= week_start,
+        )
+    )
+    done_project_tasks = int((await db.execute(done_project_tasks_stmt)).scalar_one() or 0)
+
+    done_daily_goals_stmt = select(func.count(Goal.id)).where(
+        Goal.user_id == current_user.id,
+        Goal.horizon == "daily",
+        Goal.status == "done",
+        Goal.period_end >= week_start.date(),
+    )
+    done_daily_goals = int((await db.execute(done_daily_goals_stmt)).scalar_one() or 0)
+
+    commits_matched_stmt = (
+        select(func.count(TaskCommitLink.id))
+        .join(ProjectTask, ProjectTask.id == TaskCommitLink.task_id)
+        .join(Project, Project.id == ProjectTask.project_id)
+        .where(
+            Project.user_id == current_user.id,
+            TaskCommitLink.status.in_(["auto_approved", "approved"]),
+        )
+    )
+    commits_matched = int((await db.execute(commits_matched_stmt)).scalar_one() or 0)
+
+    pending_verifications = await list_pending_verifications(current_user=current_user, db=db)
+
+    today_tasks: list[UnifiedTodayTask] = []
+    project_name_by_id = {p.id: p.name for p in projects}
+    open_tasks_stmt = (
+        select(ProjectTask)
+        .join(Project, Project.id == ProjectTask.project_id)
+        .where(
+            Project.user_id == current_user.id,
+            ProjectTask.status != "done",
+        )
+        .order_by(ProjectTask.due_date.asc().nulls_last(), ProjectTask.created_at.desc())
+        .limit(12)
+    )
+    for task in (await db.execute(open_tasks_stmt)).scalars().all():
+        priority: PriorityLevel = task.priority  # type: ignore[assignment]
+        today_tasks.append(
+            UnifiedTodayTask(
+                id=task.id,
+                source="project",
+                title=task.title,
+                subtitle=f"{task.task_key} · {project_name_by_id.get(task.project_id, 'Project')}",
+                status=task.status,
+                priority=priority,
+                due_date=task.due_date,
+                scheduled_start=task.scheduled_start,
+                scheduled_end=task.scheduled_end,
+                task_key=task.task_key,
+                project_id=task.project_id,
+            )
+        )
+
+    daily_goals_stmt = (
+        select(Goal)
+        .where(
+            Goal.user_id == current_user.id,
+            Goal.horizon == "daily",
+            Goal.period_start <= today,
+            Goal.period_end >= today,
+            Goal.status != "rolled_over",
+        )
+        .order_by(Goal.sort_order.asc(), Goal.created_at.asc())
+    )
+    for goal in (await db.execute(daily_goals_stmt)).scalars().all():
+        goal_priority: PriorityLevel = goal.priority  # type: ignore[assignment]
+        today_tasks.append(
+            UnifiedTodayTask(
+                id=goal.id,
+                source="goal",
+                title=goal.title,
+                subtitle="Daily Goal",
+                status=goal.status,
+                priority=goal_priority,
+                due_date=goal.period_end,
+                goal_id=goal.id,
+            )
+        )
+
+    return DashboardResponse(
+        kpis=DashboardKPIs(
+            active_projects=active_projects,
+            tasks_completed_this_week=done_project_tasks + done_daily_goals,
+            commits_matched=commits_matched,
+            pending_verifications=len(pending_verifications),
+        ),
+        projects=serialized_projects,
+        today_tasks=today_tasks,
+        pending_verifications=pending_verifications,
+    )

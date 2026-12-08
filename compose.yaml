@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: workspace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: workspace
+      POSTGRES_PASSWORD: workspace_dev_password
+      POSTGRES_DB: workspace
+    ports:
+      - "5432:5432"
+    volumes:
+      - workspace_pgdata:/var/lib/postgresql/data
+
+volumes:
+  workspace_pgdata:

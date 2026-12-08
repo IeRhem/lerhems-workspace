@@ -1,0 +1,108 @@
+import uuid
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import (
+    CommitLinkStatus,
+    CompletionSource,
+    MatchType,
+    PriorityLevel,
+    TaskStatus,
+)
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    description: str | None = None
+    status: TaskStatus = "todo"
+    priority: PriorityLevel = "medium"
+    due_date: date | None = None
+    scheduled_start: datetime | None = None
+    scheduled_end: datetime | None = None
+    linked_goal_id: uuid.UUID | None = None
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    description: str | None = None
+    status: TaskStatus | None = None
+    priority: PriorityLevel | None = None
+    due_date: date | None = None
+    scheduled_start: datetime | None = None
+    scheduled_end: datetime | None = None
+    linked_goal_id: uuid.UUID | None = None
+    canvas_x: float | None = None
+    canvas_y: float | None = None
+
+
+class CommitEventSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    sha: str
+    message: str
+    author_name: str
+    branch: str | None = None
+    html_url: str
+    files_changed: list[str]
+    additions: int
+    deletions: int
+    committed_at: datetime
+
+
+class TaskCommitLinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    commit_event_id: uuid.UUID
+    match_type: MatchType
+    confidence: float
+    status: CommitLinkStatus
+    ai_reasoning: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    commit_event: CommitEventSummary | None = None
+
+
+class TaskRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    task_key: str
+    title: str
+    description: str | None = None
+    status: TaskStatus
+    priority: PriorityLevel
+    due_date: date | None = None
+    scheduled_start: datetime | None = None
+    scheduled_end: datetime | None = None
+    linked_goal_id: uuid.UUID | None = None
+    completion_source: CompletionSource | None = None
+    canvas_x: float | None = None
+    canvas_y: float | None = None
+    completed_at: datetime | None = None
+    created_at: datetime
+    commit_links: list[TaskCommitLinkRead] = []
+
+
+class PendingVerificationRead(BaseModel):
+    link_id: uuid.UUID
+    task_id: uuid.UUID
+    task_key: str
+    task_title: str
+    project_id: uuid.UUID
+    project_name: str
+    commit_sha: str
+    commit_message: str
+    commit_url: str
+    confidence: float
+    ai_reasoning: str | None = None
+    created_at: datetime
+
+
+class VerificationReviewRequest(BaseModel):
+    decision: Literal["approve", "dismiss"]

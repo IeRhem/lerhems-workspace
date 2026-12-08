@@ -1,0 +1,23 @@
+{
+  "name": "@workspace/api-client",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.d.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ./openapi.json -o ./src/schema.d.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "pnpm generate && pnpm typecheck"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.13.4"
+  },
+  "devDependencies": {
+    "@workspace/typescript-config": "workspace:*",
+    "openapi-typescript": "^7.4.4",
+    "typescript": "^5"
+  }
+}

@@ -1,0 +1,57 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables and .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Workspace API"
+    environment: str = "development"
+    vercel: bool = False
+
+    # Database (defaults to local SQLite for zero-config startup; use Neon Postgres in staging/prod)
+    database_url: str = "sqlite+aiosqlite:///./dev.db"
+
+    # Security & Sessions
+    secret_key: str = "dev-insecure-secret-key-change-in-production"
+    encryption_key: str = ""
+    session_cookie_name: str = "workspace_session"
+    session_ttl_days: int = 30
+    frontend_url: str = "http://localhost:3000"
+
+    # GitHub OAuth & GitHub App
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_oauth_redirect_uri: str = "http://localhost:3000/api/v1/auth/github/callback"
+    github_app_id: str = ""
+    github_app_private_key: str = ""
+    github_webhook_secret: str = ""
+
+    # Gemini AI (Tier 2 Commit Matching)
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+
+    # Upstash Redis & QStash (Optional in local dev)
+    upstash_redis_rest_url: str = ""
+    upstash_redis_rest_token: str = ""
+    qstash_token: str = ""
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached application settings instance."""
+    return Settings()
+
+
+settings = get_settings()
