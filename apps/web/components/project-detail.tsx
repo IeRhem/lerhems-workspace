@@ -13,6 +13,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
 import { Input } from "@workspace/ui/components/input"
 import { Progress } from "@workspace/ui/components/progress"
 import {
@@ -60,6 +68,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const [activeTab, setActiveTab] = React.useState<"tasks" | "commits">("tasks")
   const [statusFilter, setStatusFilter] = React.useState<"all" | TaskStatus>("all")
   const [showRepoPicker, setShowRepoPicker] = React.useState(false)
+  const [taskDialogOpen, setTaskDialogOpen] = React.useState(false)
+  const [creatingTask, setCreatingTask] = React.useState(false)
   const [repoSearch, setRepoSearch] = React.useState("")
   const [syncing, setSyncing] = React.useState(false)
   const [banner, setBanner] = React.useState<string | null>(null)
@@ -201,22 +211,28 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   async function handleCreateTask(event: React.FormEvent) {
     event.preventDefault()
     if (!taskTitle.trim()) return
-    await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
-      params: { path: { project_id: projectId } },
-      body: {
-        title: taskTitle.trim(),
-        description: taskDescription.trim() || null,
-        status: "todo",
-        priority: taskPriority,
-        due_date: taskDueDate || null,
-        linked_goal_id: linkedGoalId === "none" ? null : linkedGoalId,
-      },
-    })
-    setTaskTitle("")
-    setTaskDescription("")
-    setTaskDueDate("")
-    setLinkedGoalId("none")
-    await refreshProjectData()
+    setCreatingTask(true)
+    try {
+      await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
+        params: { path: { project_id: projectId } },
+        body: {
+          title: taskTitle.trim(),
+          description: taskDescription.trim() || null,
+          status: "todo",
+          priority: taskPriority,
+          due_date: taskDueDate || null,
+          linked_goal_id: linkedGoalId === "none" ? null : linkedGoalId,
+        },
+      })
+      setTaskTitle("")
+      setTaskDescription("")
+      setTaskDueDate("")
+      setLinkedGoalId("none")
+      setTaskDialogOpen(false)
+      await refreshProjectData()
+    } finally {
+      setCreatingTask(false)
+    }
   }
 
   async function handleTaskStatusChange(taskId: string, nextStatus: TaskStatus) {
@@ -372,9 +388,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 size="sm"
                 variant="outline"
                 className="rounded-xl"
-                onClick={() => setShowRepoPicker((prev) => !prev)}
+                onClick={() => setShowRepoPicker(true)}
               >
-                {showRepoPicker ? "Close Repo Picker" : `Link GitHub Repo (${project.repos.length})`}
+                Link GitHub Repo ({project.repos.length})
               </Button>
 
               <Button size="sm" className="rounded-xl" disabled={syncing} onClick={handleSyncCommits}>
@@ -419,34 +435,55 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </Card>
         )}
 
-        {/* GitHub Repo Picker Panel */}
-        {showRepoPicker && (
-          <Card className="rounded-2xl py-4">
-            <CardHeader className="flex flex-wrap items-center justify-between gap-2 sm:flex-row">
-              <div>
-                <CardTitle>Attach GitHub Repository</CardTitle>
-                <CardDescription>
-                  Commits mentioning <code className="font-mono">{project.key_prefix}-1</code>{" "}
-                  auto-complete tasks; untagged commits are evaluated by Gemini Flash.
-                </CardDescription>
-              </div>
-              <Input
-                placeholder="Filter repositories..."
-                value={repoSearch}
-                onChange={(e) => setRepoSearch(e.target.value)}
-                className="h-8 w-60 rounded-xl"
-              />
-            </CardHeader>
+        {/* GitHub Repo Picker Dialog */}
+        <Dialog open={showRepoPicker} onOpenChange={setShowRepoPicker}>
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Attach GitHub Repository</DialogTitle>
+              <DialogDescription>
+                Commits mentioning <code className="font-mono">{project.key_prefix}-1</code>{" "}
+                auto-complete tasks; untagged commits are evaluated by Gemini Flash.
+              </DialogDescription>
+            </DialogHeader>
 
-            <CardContent>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Input
+                  placeholder="Filter repositories..."
+                  value={repoSearch}
+                  onChange={(e) => setRepoSearch(e.target.value)}
+                  className="h-9 flex-1 rounded-xl"
+                />
+                {availableReposQuery.isError && (
+                  <a href="/api/v1/auth/github/login">
+                    <Button type="button" size="sm" variant="outline" className="rounded-full">
+                      Reconnect GitHub
+                    </Button>
+                  </a>
+                )}
+              </div>
+
               {availableReposQuery.isLoading ? (
-                <p className="text-muted-foreground text-xs">Fetching your GitHub repositories...</p>
+                <p className="text-muted-foreground py-4 text-xs">
+                  Fetching your GitHub repositories...
+                </p>
               ) : availableReposQuery.isError ? (
-                <p className="text-destructive text-xs">
-                  Could not load GitHub repositories. Make sure your account has repo scope granted.
+                <div className="border-destructive/30 bg-destructive/5 space-y-2 rounded-xl border p-3">
+                  <p className="text-destructive text-xs">
+                    Could not load GitHub repositories — your GitHub session may have expired.
+                  </p>
+                  <a href="/api/v1/auth/github/login" className="inline-block">
+                    <Button type="button" size="xs" className="rounded-full">
+                      Reconnect GitHub
+                    </Button>
+                  </a>
+                </div>
+              ) : filteredAvailableRepos.length === 0 ? (
+                <p className="text-muted-foreground py-4 text-xs">
+                  No repositories match your filter.
                 </p>
               ) : (
-                <div className="grid max-h-64 gap-2 overflow-y-auto md:grid-cols-2">
+                <div className="grid max-h-72 gap-2 overflow-y-auto pr-1 md:grid-cols-2">
                   {filteredAvailableRepos.map((repo) => {
                     const isAttached = attachedRepoIds.has(repo.github_repo_id)
                     return (
@@ -477,9 +514,20 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   })}
                 </div>
               )}
-            </CardContent>
-          </Card>
-        )}
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-xl"
+                onClick={() => setShowRepoPicker(false)}
+              >
+                Done
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Tabs */}
         <Tabs
@@ -499,67 +547,111 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             </TabsList>
 
             {activeTab === "tasks" && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(["all", "todo", "in_progress", "needs_review", "done"] as const).map((status) => (
-                  <Button
-                    key={status}
-                    type="button"
-                    size="xs"
-                    variant={statusFilter === status ? "default" : "outline"}
-                    onClick={() => setStatusFilter(status)}
-                    className="rounded-full px-3 capitalize"
-                  >
-                    {status.replace("_", " ")}
-                  </Button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["all", "todo", "in_progress", "needs_review", "done"] as const).map(
+                    (status) => (
+                      <Button
+                        key={status}
+                        type="button"
+                        size="xs"
+                        variant={statusFilter === status ? "default" : "outline"}
+                        onClick={() => setStatusFilter(status)}
+                        className="rounded-full px-3 capitalize"
+                      >
+                        {status.replace("_", " ")}
+                      </Button>
+                    )
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setTaskDialogOpen(true)}
+                >
+                  + Add Task
+                </Button>
               </div>
             )}
           </div>
 
-          <TabsContent value="tasks" className="mt-4 space-y-4">
-            <Card className="rounded-2xl p-4">
-              <form onSubmit={handleCreateTask} className="grid gap-2.5 md:grid-cols-6">
-                <Input
-                  placeholder={`New task title (auto-assigned ${project.key_prefix}-#)`}
-                  value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
-                  className="h-8 rounded-xl md:col-span-2"
-                  required
-                />
-                <Input
-                  placeholder="Description (optional)"
-                  value={taskDescription}
-                  onChange={(e) => setTaskDescription(e.target.value)}
-                  className="h-8 rounded-xl"
-                />
-                <Select
-                  value={taskPriority}
-                  items={PRIORITY_LABELS}
-                  onValueChange={(val) => {
-                    if (val) setTaskPriority(val as PriorityLevel)
-                  }}
-                >
-                  <SelectTrigger className="w-full rounded-xl data-[size=default]:h-8">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    <SelectGroup>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="urgent">Urgent</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+          <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Add Task</DialogTitle>
+                <DialogDescription>
+                  Auto-assigned key <span className="font-mono">{project.key_prefix}-#</span> so
+                  commits referencing it can verify completion.
+                </DialogDescription>
+              </DialogHeader>
 
-                <div className="flex gap-2">
-                  <DatePicker
-                    value={taskDueDate}
-                    onChange={setTaskDueDate}
-                    placeholder="Due date"
-                    allowClear
+              <form onSubmit={handleCreateTask} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground text-xs font-medium">Task title</label>
+                  <Input
+                    autoFocus
+                    placeholder={`New task title (auto-assigned ${project.key_prefix}-#)`}
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    className="h-9 rounded-xl"
+                    required
                   />
-                  {(goalsQuery.data ?? []).length > 0 && (
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground text-xs font-medium">
+                    Description (optional)
+                  </label>
+                  <Input
+                    placeholder="Acceptance criteria or notes"
+                    value={taskDescription}
+                    onChange={(e) => setTaskDescription(e.target.value)}
+                    className="h-9 rounded-xl"
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">Priority</label>
+                    <Select
+                      value={taskPriority}
+                      items={PRIORITY_LABELS}
+                      onValueChange={(val) => {
+                        if (val) setTaskPriority(val as PriorityLevel)
+                      }}
+                    >
+                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value="low">Low</SelectItem>
+                          <SelectItem value="medium">Medium</SelectItem>
+                          <SelectItem value="high">High</SelectItem>
+                          <SelectItem value="urgent">Urgent</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">Due date</label>
+                    <DatePicker
+                      value={taskDueDate}
+                      onChange={setTaskDueDate}
+                      placeholder="Due date"
+                      allowClear
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {(goalsQuery.data ?? []).length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">
+                      Linked goal (optional)
+                    </label>
                     <Select
                       value={linkedGoalId}
                       items={linkedGoalItems}
@@ -567,7 +659,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                         if (val) setLinkedGoalId(val)
                       }}
                     >
-                      <SelectTrigger className="max-w-36 rounded-xl data-[size=default]:h-8">
+                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent alignItemWithTrigger={false}>
@@ -581,14 +673,27 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                  )}
-                </div>
+                  </div>
+                )}
 
-                <Button type="submit" size="lg" className="rounded-xl">
-                  + Add Task
-                </Button>
+                <DialogFooter className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-xl"
+                    onClick={() => setTaskDialogOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={creatingTask} className="rounded-xl">
+                    {creatingTask ? "Adding..." : "+ Add Task"}
+                  </Button>
+                </DialogFooter>
               </form>
-            </Card>
+            </DialogContent>
+          </Dialog>
+
+          <TabsContent value="tasks" className="mt-4 space-y-4">
 
             {filteredTasks.length === 0 ? (
               <Card className="text-muted-foreground rounded-2xl p-6 text-xs">

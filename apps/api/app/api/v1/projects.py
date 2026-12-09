@@ -1,14 +1,15 @@
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
-from app.core.security import decrypt_secret, get_current_user
+from app.core.security import decrypt_secret, encrypt_secret, get_current_user
 from app.models.project import CommitEvent, Project, ProjectRepo
 from app.models.user import GitHubInstallation, User
 from app.schemas.commit import CommitEventRead, GitHubRepoOption
@@ -21,7 +22,14 @@ from app.schemas.project import (
     ProjectUpdate,
 )
 from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
-from app.services.github_client import get_commit_detail, list_repo_commits, list_user_repos
+from app.services.github_client import (
+    get_commit_detail,
+    list_repo_commits,
+    list_user_repos,
+    pack_github_tokens,
+    refresh_github_access_token,
+    unpack_github_tokens,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -65,6 +73,50 @@ async def _get_owned_project(
     return project
 
 
+async def _refresh_and_save_token(
+    installation: GitHubInstallation,
+    refresh_token: str,
+    db: AsyncSession,
+) -> tuple[str, str | None]:
+    """Refresh an expired GitHub token and persist the rotated credentials."""
+    try:
+        tokens = await refresh_github_access_token(refresh_token)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="GitHub access token expired. Please reconnect GitHub.",
+        ) from exc
+
+    new_access = str(tokens["access_token"])
+    new_refresh = str(tokens["refresh_token"]) if tokens.get("refresh_token") else None
+    expires_in = tokens.get("expires_in")
+    installation.encrypted_access_token = encrypt_secret(
+        pack_github_tokens(new_access, new_refresh)
+    )
+    installation.token_expires_at = (
+        datetime.now(UTC) + timedelta(seconds=int(expires_in))
+        if expires_in is not None
+        else None
+    )
+    await db.commit()
+    return new_access, new_refresh
+
+
+async def _resolve_github_access_token(
+    installation: GitHubInstallation,
+    db: AsyncSession,
+) -> tuple[str, str | None]:
+    """Decrypt the stored GitHub token and refresh proactively if near expiry."""
+    raw_secret = decrypt_secret(installation.encrypted_access_token)
+    access_token, refresh_token = unpack_github_tokens(raw_secret)
+    expires_at = installation.token_expires_at
+    if expires_at is not None:
+        normalized_expiry = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC)
+        if datetime.now(UTC) + timedelta(seconds=60) >= normalized_expiry and refresh_token:
+            return await _refresh_and_save_token(installation, refresh_token, db)
+    return access_token, refresh_token
+
+
 @router.get("/github/available-repos", response_model=list[GitHubRepoOption])
 async def get_available_github_repos(
     current_user: User = Depends(get_current_user),
@@ -83,8 +135,46 @@ async def get_available_github_repos(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No GitHub connection found for this account",
         )
-    token = decrypt_secret(installation.encrypted_access_token)
-    repos = await list_user_repos(token)
+
+    token, refresh_token = await _resolve_github_access_token(installation, db)
+    try:
+        repos = await list_user_repos(token, username=current_user.username)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
+            if not refresh_token:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="GitHub access token expired. Please reconnect GitHub.",
+                ) from exc
+            token, _ = await _refresh_and_save_token(installation, refresh_token, db)
+            try:
+                repos = await list_user_repos(token, username=current_user.username)
+            except httpx.HTTPStatusError as retry_exc:
+                if retry_exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="GitHub access token expired. Please reconnect GitHub.",
+                    ) from retry_exc
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"GitHub API returned {retry_exc.response.status_code}",
+                ) from retry_exc
+            except httpx.RequestError as retry_exc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Could not reach GitHub API",
+                ) from retry_exc
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"GitHub API returned {exc.response.status_code}",
+            ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not reach GitHub API",
+        ) from exc
+
     return [
         GitHubRepoOption(
             github_repo_id=int(repo["id"]),
@@ -265,7 +355,7 @@ async def sync_project_commits(
             detail="Connect your GitHub account before syncing repositories",
         )
 
-    token = decrypt_secret(installation.encrypted_access_token)
+    token, refresh_token = await _resolve_github_access_token(installation, db)
     ai_provider = GeminiCommitMatcher()
 
     commits_ingested = 0
@@ -275,11 +365,48 @@ async def sync_project_commits(
     now = datetime.now(UTC)
 
     for repo in project.repos:
-        raw_commits = await list_repo_commits(
-            access_token=token,
-            full_name=repo.full_name,
-            branch=repo.default_branch,
-        )
+        try:
+            raw_commits = await list_repo_commits(
+                access_token=token,
+                full_name=repo.full_name,
+                branch=repo.default_branch,
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == status.HTTP_401_UNAUTHORIZED and refresh_token:
+                token, refresh_token = await _refresh_and_save_token(
+                    installation, refresh_token, db
+                )
+                try:
+                    raw_commits = await list_repo_commits(
+                        access_token=token,
+                        full_name=repo.full_name,
+                        branch=repo.default_branch,
+                    )
+                except httpx.HTTPStatusError as retry_exc:
+                    if retry_exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="GitHub access token expired. Please reconnect GitHub.",
+                        ) from retry_exc
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"GitHub API returned {retry_exc.response.status_code}",
+                    ) from retry_exc
+            elif exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="GitHub access token expired. Please reconnect GitHub.",
+                ) from exc
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"GitHub API returned {exc.response.status_code}",
+                ) from exc
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not reach GitHub API",
+            ) from exc
         for item in raw_commits:
             exists_stmt = select(CommitEvent).where(
                 CommitEvent.project_repo_id == repo.id,

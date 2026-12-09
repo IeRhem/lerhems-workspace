@@ -24,8 +24,9 @@ from app.schemas.auth import (
 )
 from app.services.github_client import (
     build_github_login_url,
-    exchange_code_for_token,
+    exchange_code_for_tokens,
     get_authenticated_user,
+    pack_github_tokens,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -69,7 +70,15 @@ async def github_callback(
             detail="Invalid OAuth state parameter",
         )
 
-    access_token = await exchange_code_for_token(code)
+    tokens = await exchange_code_for_tokens(code)
+    access_token = str(tokens["access_token"])
+    refresh_token = tokens.get("refresh_token")
+    expires_in = tokens.get("expires_in")
+    token_expires_at = (
+        datetime.now(UTC) + timedelta(seconds=int(expires_in))
+        if expires_in is not None
+        else None
+    )
     gh_user = await get_authenticated_user(access_token)
     github_id = int(gh_user["id"])
     username = str(gh_user["login"])
@@ -95,16 +104,23 @@ async def github_callback(
         GitHubInstallation.account_login == username,
     )
     installation = (await db.execute(inst_stmt)).scalar_one_or_none()
-    encrypted_token = encrypt_secret(access_token)
+    encrypted_token = encrypt_secret(
+        pack_github_tokens(
+            access_token,
+            str(refresh_token) if refresh_token else None,
+        )
+    )
     if installation is None:
         installation = GitHubInstallation(
             user_id=user.id,
             account_login=username,
             encrypted_access_token=encrypted_token,
+            token_expires_at=token_expires_at,
         )
         db.add(installation)
     else:
         installation.encrypted_access_token = encrypted_token
+        installation.token_expires_at = token_expires_at
 
     raw_session_token = generate_session_token()
     session_row = Session(

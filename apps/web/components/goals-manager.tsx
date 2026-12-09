@@ -6,6 +6,14 @@ import type { components } from "@workspace/api-client"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card } from "@workspace/ui/components/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
 import { Input } from "@workspace/ui/components/input"
 import {
   Select,
@@ -104,7 +112,8 @@ export function GoalsManager() {
   const [periodStart, setPeriodStart] = React.useState(initialRange.start)
   const [periodEnd, setPeriodEnd] = React.useState(initialRange.end)
   const [banner, setBanner] = React.useState<string | null>(null)
-  const titleInputRef = React.useRef<HTMLInputElement>(null)
+  const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
+  const [submitting, setSubmitting] = React.useState(false)
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -163,24 +172,30 @@ export function GoalsManager() {
   async function handleCreateGoal(event: React.FormEvent) {
     event.preventDefault()
     if (!title.trim() || !isAuthenticated) return
-    await apiClient.POST("/api/v1/goals", {
-      body: {
-        parent_id: parentId === "none" ? null : parentId,
-        horizon,
-        period_start: periodStart,
-        period_end: periodEnd,
-        title: title.trim(),
-        metric_type: metricType,
-        target_value: metricType === "numeric" ? Number(targetValue) || 1 : null,
-        current_value: 0,
-        status: "todo",
-        priority,
-        is_public: false,
-        sort_order: 0,
-      },
-    })
-    setTitle("")
-    await refreshGoals()
+    setSubmitting(true)
+    try {
+      await apiClient.POST("/api/v1/goals", {
+        body: {
+          parent_id: parentId === "none" ? null : parentId,
+          horizon,
+          period_start: periodStart,
+          period_end: periodEnd,
+          title: title.trim(),
+          metric_type: metricType,
+          target_value: metricType === "numeric" ? Number(targetValue) || 1 : null,
+          current_value: 0,
+          status: "todo",
+          priority,
+          is_public: false,
+          sort_order: 0,
+        },
+      })
+      setTitle("")
+      setCreateDialogOpen(false)
+      await refreshGoals()
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   async function handleToggleDone(goal: GoalTreeNode) {
@@ -250,14 +265,23 @@ export function GoalsManager() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isAuthenticated ? (
-              <Button
-                size="sm"
-                variant="outline"
-                className="rounded-full"
-                onClick={handleRolloverYesterday}
-              >
-                Roll Over Yesterday&apos;s Unfinished
-              </Button>
+              <>
+                <Button
+                  size="lg"
+                  className="rounded-full"
+                  onClick={() => setCreateDialogOpen(true)}
+                >
+                  + Add Goal
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={handleRolloverYesterday}
+                >
+                  Roll Over Yesterday&apos;s Unfinished
+                </Button>
+              </>
             ) : (
               <Badge variant="outline" className="h-6 px-3 text-xs">
                 Sign in with GitHub to manage goals
@@ -290,130 +314,182 @@ export function GoalsManager() {
         )}
 
         {isAuthenticated && (
-          <Card className="rounded-2xl p-4">
-            <form onSubmit={handleCreateGoal} className="grid gap-2.5 md:grid-cols-8">
-              <Select
-                value={horizon}
-                items={HORIZON_ITEMS}
-                onValueChange={(val) => {
-                  if (val) handleHorizonChange(val as GoalHorizon)
-                }}
-              >
-                <SelectTrigger className="w-full rounded-xl data-[size=default]:h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    <SelectItem value="yearly">Yearly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="daily">Daily</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+          <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Add Goal</DialogTitle>
+                <DialogDescription>
+                  Create a yearly, monthly, weekly, or daily goal and optionally nest it under a
+                  parent milestone.
+                </DialogDescription>
+              </DialogHeader>
 
-              <Select
-                value={parentId}
-                items={parentCandidates.items}
-                onValueChange={(val) => {
-                  if (val) setParentId(val)
-                }}
-              >
-                <SelectTrigger className="w-full rounded-xl data-[size=default]:h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    <SelectItem value="none">No parent (Root)</SelectItem>
-                    {parentCandidates.list.map((goal) => (
-                      <SelectItem key={goal.id} value={goal.id}>
-                        [{goal.horizon.toUpperCase()}] {goal.title}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <form onSubmit={handleCreateGoal} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground text-xs font-medium">Goal title</label>
+                  <Input
+                    autoFocus
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Ship v1.0 public launch"
+                    className="h-9 rounded-xl"
+                    required
+                  />
+                </div>
 
-              <Input
-                ref={titleInputRef}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Goal title..."
-                className="h-8 rounded-xl md:col-span-2"
-                required
-              />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">Horizon</label>
+                    <Select
+                      value={horizon}
+                      items={HORIZON_ITEMS}
+                      onValueChange={(val) => {
+                        if (val) handleHorizonChange(val as GoalHorizon)
+                      }}
+                    >
+                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value="yearly">Yearly</SelectItem>
+                          <SelectItem value="monthly">Monthly</SelectItem>
+                          <SelectItem value="weekly">Weekly</SelectItem>
+                          <SelectItem value="daily">Daily</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-              <Select
-                value={metricType}
-                items={METRIC_ITEMS}
-                onValueChange={(val) => {
-                  if (val) setMetricType(val as GoalMetricType)
-                }}
-              >
-                <SelectTrigger className="w-full rounded-xl data-[size=default]:h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    <SelectItem value="rollup">Rollup from children</SelectItem>
-                    <SelectItem value="boolean">Checkbox</SelectItem>
-                    <SelectItem value="numeric">Numeric target</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">
+                      Parent goal
+                    </label>
+                    <Select
+                      value={parentId}
+                      items={parentCandidates.items}
+                      onValueChange={(val) => {
+                        if (val) setParentId(val)
+                      }}
+                    >
+                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value="none">No parent (Root)</SelectItem>
+                          {parentCandidates.list.map((goal) => (
+                            <SelectItem key={goal.id} value={goal.id}>
+                              [{goal.horizon.toUpperCase()}] {goal.title}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
 
-              {metricType === "numeric" ? (
-                <Input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={targetValue}
-                  onChange={(e) => setTargetValue(e.target.value)}
-                  placeholder="Target"
-                  className="h-8 rounded-xl"
-                />
-              ) : (
-                <Select
-                  value={priority}
-                  items={PRIORITY_ITEMS}
-                  onValueChange={(val) => {
-                    if (val) setPriority(val as PriorityLevel)
-                  }}
-                >
-                  <SelectTrigger className="w-full rounded-xl data-[size=default]:h-8">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent alignItemWithTrigger={false}>
-                    <SelectGroup>
-                      <SelectItem value="low">Low</SelectItem>
-                      <SelectItem value="medium">Medium</SelectItem>
-                      <SelectItem value="high">High</SelectItem>
-                      <SelectItem value="urgent">Urgent</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">Tracking</label>
+                    <Select
+                      value={metricType}
+                      items={METRIC_ITEMS}
+                      onValueChange={(val) => {
+                        if (val) setMetricType(val as GoalMetricType)
+                      }}
+                    >
+                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value="rollup">Rollup from children</SelectItem>
+                          <SelectItem value="boolean">Checkbox</SelectItem>
+                          <SelectItem value="numeric">Numeric target</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-              <div className="flex gap-1.5">
-                <DatePicker
-                  value={periodStart}
-                  onChange={setPeriodStart}
-                  placeholder="Start"
-                  className="text-[11px]"
-                />
-                <DatePicker
-                  value={periodEnd}
-                  onChange={setPeriodEnd}
-                  placeholder="End"
-                  className="text-[11px]"
-                />
-              </div>
+                  {metricType === "numeric" ? (
+                    <div className="space-y-1.5">
+                      <label className="text-muted-foreground text-xs font-medium">Target</label>
+                      <Input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={targetValue}
+                        onChange={(e) => setTargetValue(e.target.value)}
+                        placeholder="Target"
+                        className="h-9 rounded-xl"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <label className="text-muted-foreground text-xs font-medium">Priority</label>
+                      <Select
+                        value={priority}
+                        items={PRIORITY_ITEMS}
+                        onValueChange={(val) => {
+                          if (val) setPriority(val as PriorityLevel)
+                        }}
+                      >
+                        <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent alignItemWithTrigger={false}>
+                          <SelectGroup>
+                            <SelectItem value="low">Low</SelectItem>
+                            <SelectItem value="medium">Medium</SelectItem>
+                            <SelectItem value="high">High</SelectItem>
+                            <SelectItem value="urgent">Urgent</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
 
-              <Button type="submit" size="lg" className="rounded-xl">
-                + Add Goal
-              </Button>
-            </form>
-          </Card>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">
+                      Period start
+                    </label>
+                    <DatePicker
+                      value={periodStart}
+                      onChange={setPeriodStart}
+                      placeholder="Start"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">Period end</label>
+                    <DatePicker
+                      value={periodEnd}
+                      onChange={setPeriodEnd}
+                      placeholder="End"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <DialogFooter className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-xl"
+                    onClick={() => setCreateDialogOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={submitting} className="rounded-xl">
+                    {submitting ? "Adding..." : "+ Add Goal"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         )}
 
         {surface === "canvas" ? (
@@ -423,7 +499,7 @@ export function GoalsManager() {
             onToggleDone={handleToggleDone}
             onNumericStep={handleNumericStep}
             onDeleteGoal={handleDeleteGoal}
-            onFocusCreateForm={() => titleInputRef.current?.focus()}
+            onFocusCreateForm={() => setCreateDialogOpen(true)}
             onRefresh={refreshGoals}
           />
         ) : (

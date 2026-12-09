@@ -22,8 +22,33 @@ def build_github_login_url(state: str) -> str:
     return f"{GITHUB_AUTHORIZE_URL}?{urlencode(params)}"
 
 
-async def exchange_code_for_token(code: str) -> str:
-    """Exchange a GitHub OAuth authorization code for an access token."""
+def pack_github_tokens(access_token: str, refresh_token: str | None = None) -> str:
+    """Serialize GitHub OAuth tokens into a single secret string."""
+    import json
+
+    if not refresh_token:
+        return access_token
+    return json.dumps({"access_token": access_token, "refresh_token": refresh_token})
+
+
+def unpack_github_tokens(raw_value: str) -> tuple[str, str | None]:
+    """Extract (access_token, refresh_token) from stored encrypted payload."""
+    import json
+
+    stripped = raw_value.strip()
+    if stripped.startswith("{"):
+        try:
+            payload = json.loads(stripped)
+            if isinstance(payload, dict) and payload.get("access_token"):
+                refresh = payload.get("refresh_token")
+                return str(payload["access_token"]), str(refresh) if refresh else None
+        except ValueError:
+            pass
+    return raw_value, None
+
+
+async def exchange_code_for_tokens(code: str) -> dict[str, Any]:
+    """Exchange a GitHub OAuth authorization code for token metadata."""
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.post(
             GITHUB_TOKEN_URL,
@@ -42,7 +67,46 @@ async def exchange_code_for_token(code: str) -> str:
     if not token:
         error_desc = payload.get("error_description") or payload.get("error") or "OAuth failure"
         raise ValueError(f"GitHub token exchange failed: {error_desc}")
-    return str(token)
+    return {
+        "access_token": str(token),
+        "refresh_token": str(payload["refresh_token"]) if payload.get("refresh_token") else None,
+        "expires_in": int(payload["expires_in"]) if payload.get("expires_in") is not None else None,
+    }
+
+
+async def exchange_code_for_token(code: str) -> str:
+    """Exchange a GitHub OAuth authorization code for an access token."""
+    tokens = await exchange_code_for_tokens(code)
+    return str(tokens["access_token"])
+
+
+async def refresh_github_access_token(refresh_token: str) -> dict[str, Any]:
+    """Refresh a GitHub App user-to-server access token using a refresh token."""
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            GITHUB_TOKEN_URL,
+            headers={"Accept": "application/json"},
+            data={
+                "client_id": settings.github_client_id,
+                "client_secret": settings.github_client_secret,
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+            },
+        )
+        response.raise_for_status()
+        payload = response.json()
+
+    token = payload.get("access_token")
+    if not token:
+        error_desc = payload.get("error_description") or payload.get("error") or "Refresh failed"
+        raise ValueError(f"GitHub token refresh failed: {error_desc}")
+    return {
+        "access_token": str(token),
+        "refresh_token": (
+            str(payload["refresh_token"]) if payload.get("refresh_token") else refresh_token
+        ),
+        "expires_in": int(payload["expires_in"]) if payload.get("expires_in") is not None else None,
+    }
 
 
 async def get_authenticated_user(access_token: str) -> dict[str, Any]:
@@ -67,7 +131,11 @@ async def get_authenticated_user(access_token: str) -> dict[str, Any]:
     return user_data
 
 
-async def list_user_repos(access_token: str, per_page: int = 50) -> list[dict[str, Any]]:
+async def list_user_repos(
+    access_token: str,
+    username: str | None = None,
+    per_page: int = 100,
+) -> list[dict[str, Any]]:
     """List repositories accessible to the authenticated user."""
     headers = {
         "Authorization": f"Bearer {access_token}",
@@ -77,10 +145,34 @@ async def list_user_repos(access_token: str, per_page: int = 50) -> list[dict[st
         resp = await client.get(
             f"{GITHUB_API_BASE}/user/repos",
             headers=headers,
-            params={"sort": "updated", "per_page": per_page},
+            params={
+                "affiliation": "owner,collaborator,organization_member",
+                "sort": "updated",
+                "per_page": per_page,
+            },
         )
         resp.raise_for_status()
-        return list(resp.json())
+        merged: dict[int, dict[str, Any]] = {}
+        for repo in resp.json():
+            if isinstance(repo, dict) and "id" in repo:
+                merged[int(repo["id"])] = repo
+
+        if username:
+            public_resp = await client.get(
+                f"{GITHUB_API_BASE}/users/{username}/repos",
+                headers=headers,
+                params={"sort": "updated", "per_page": per_page},
+            )
+            if public_resp.is_success:
+                for repo in public_resp.json():
+                    if isinstance(repo, dict) and "id" in repo and int(repo["id"]) not in merged:
+                        merged[int(repo["id"])] = repo
+
+    return sorted(
+        merged.values(),
+        key=lambda repo: str(repo.get("updated_at") or ""),
+        reverse=True,
+    )
 
 
 async def list_repo_commits(

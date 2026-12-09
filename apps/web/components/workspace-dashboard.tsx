@@ -7,6 +7,14 @@ import type { components } from "@workspace/api-client"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card } from "@workspace/ui/components/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
 import { Input } from "@workspace/ui/components/input"
 import {
   Select,
@@ -16,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
+import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 import { cn } from "@workspace/ui/lib/utils"
 
 import {
@@ -24,6 +33,7 @@ import {
   VelocitySparklineWidget,
   WeekCalendarWidget,
 } from "@/components/bento-widgets"
+import { DatePicker } from "@/components/date-picker"
 import { ArrowUpRightIcon, BellIcon } from "@/components/icons"
 import { NotchedCard } from "@/components/notched-card"
 import { WorkspaceShell } from "@/components/workspace-shell"
@@ -233,7 +243,12 @@ export function WorkspaceDashboard() {
   >("all")
   const [dismissedPreviewIds, setDismissedPreviewIds] = React.useState<string[]>([])
   const [showQuickTask, setShowQuickTask] = React.useState(false)
+  const [quickMode, setQuickMode] = React.useState<"daily" | "project">("daily")
   const [quickTitle, setQuickTitle] = React.useState("")
+  const [quickDescription, setQuickDescription] = React.useState("")
+  const [quickDueDate, setQuickDueDate] = React.useState("")
+  const [quickProjectId, setQuickProjectId] = React.useState("")
+  const [quickSubmitting, setQuickSubmitting] = React.useState(false)
   const [quickPriority, setQuickPriority] = React.useState<"low" | "medium" | "high" | "urgent">(
     "medium"
   )
@@ -279,6 +294,21 @@ export function WorkspaceDashboard() {
 
   const featuredProject = activeData.projects[0]
 
+  React.useEffect(() => {
+    const firstProject = activeData.projects[0]
+    if (!quickProjectId && firstProject) {
+      setQuickProjectId(firstProject.id)
+    }
+  }, [activeData.projects, quickProjectId])
+
+  const projectItems = React.useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const p of activeData.projects) {
+      map[p.id] = `[${p.key_prefix}] ${p.name}`
+    }
+    return map
+  }, [activeData.projects])
+
   async function handleReview(linkId: string, decision: "approve" | "dismiss") {
     if (!isAuthenticated) {
       setDismissedPreviewIds((prev) => [...prev, linkId])
@@ -291,33 +321,65 @@ export function WorkspaceDashboard() {
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
   }
 
-  async function handleQuickGoalCreate(event: React.FormEvent) {
+  async function handleQuickTaskCreate(event: React.FormEvent) {
     event.preventDefault()
     if (!quickTitle.trim()) return
     if (!isAuthenticated) {
       setShowQuickTask(false)
       setQuickTitle("")
+      setQuickDescription("")
+      setQuickDueDate("")
       return
     }
-    const today = new Date().toISOString().slice(0, 10)
-    await apiClient.POST("/api/v1/goals", {
-      body: {
-        horizon: "daily",
-        period_start: today,
-        period_end: today,
-        title: quickTitle.trim(),
-        metric_type: "boolean",
-        current_value: 0,
-        status: "todo",
-        priority: quickPriority,
-        is_public: false,
-        sort_order: 0,
-      },
-    })
-    setQuickTitle("")
-    setShowQuickTask(false)
-    await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
-    await queryClient.invalidateQueries({ queryKey: ["goals-tree"] })
+    setQuickSubmitting(true)
+    try {
+      if (quickMode === "project") {
+        const targetProjectId = quickProjectId || activeData.projects[0]?.id
+        if (!targetProjectId) return
+        await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
+          params: { path: { project_id: targetProjectId } },
+          body: {
+            title: quickTitle.trim(),
+            description: quickDescription.trim() || null,
+            status: "todo",
+            priority: quickPriority,
+            due_date: quickDueDate || null,
+          },
+        })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+          queryClient.invalidateQueries({ queryKey: ["projects"] }),
+          queryClient.invalidateQueries({ queryKey: ["project", targetProjectId] }),
+          queryClient.invalidateQueries({ queryKey: ["project-tasks", targetProjectId] }),
+        ])
+      } else {
+        const today = new Date().toISOString().slice(0, 10)
+        await apiClient.POST("/api/v1/goals", {
+          body: {
+            horizon: "daily",
+            period_start: today,
+            period_end: today,
+            title: quickTitle.trim(),
+            metric_type: "boolean",
+            current_value: 0,
+            status: "todo",
+            priority: quickPriority,
+            is_public: false,
+            sort_order: 0,
+          },
+        })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+          queryClient.invalidateQueries({ queryKey: ["goals-tree"] }),
+        ])
+      }
+      setQuickTitle("")
+      setQuickDescription("")
+      setQuickDueDate("")
+      setShowQuickTask(false)
+    } finally {
+      setQuickSubmitting(false)
+    }
   }
 
   return (
@@ -383,53 +445,154 @@ export function WorkspaceDashboard() {
           </div>
         </section>
 
-        {showQuickTask && (
-          <Card className="rounded-2xl p-3.5 ring-[#ff9c38]/40">
-            <form onSubmit={handleQuickGoalCreate} className="flex flex-wrap items-center gap-2">
-              <Input
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder={
-                  isAuthenticated
-                    ? "Add a daily goal task for today..."
-                    : "Sign in with GitHub to save tasks — type to preview..."
-                }
-                className="h-8 min-w-60 flex-1 rounded-full px-4"
-              />
-              <Select
-                value={quickPriority}
-                items={PRIORITY_LABELS}
-                onValueChange={(val) => {
-                  if (val) setQuickPriority(val as "low" | "medium" | "high" | "urgent")
-                }}
-              >
-                <SelectTrigger className="w-28 rounded-full px-3 data-[size=default]:h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    <SelectItem value="urgent">Urgent</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="low">Low</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Button type="submit" size="sm" className="h-8 rounded-full px-4">
-                Save Daily Task
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 rounded-full"
-                onClick={() => setShowQuickTask(false)}
-              >
-                Cancel
-              </Button>
+        <Dialog open={showQuickTask} onOpenChange={setShowQuickTask}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>New Task</DialogTitle>
+              <DialogDescription>
+                Add a daily focus goal for today or create a tracked task inside a project.
+              </DialogDescription>
+            </DialogHeader>
+
+            <Tabs
+              value={quickMode}
+              onValueChange={(val) => {
+                if (val === "daily" || val === "project") setQuickMode(val)
+              }}
+            >
+              <TabsList className="grid w-full grid-cols-2 rounded-full">
+                <TabsTrigger value="daily" className="rounded-full">
+                  Daily Goal
+                </TabsTrigger>
+                <TabsTrigger
+                  value="project"
+                  disabled={activeData.projects.length === 0}
+                  className="rounded-full"
+                >
+                  Project Task
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            <form onSubmit={handleQuickTaskCreate} className="space-y-3">
+              {quickMode === "project" && (
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground text-xs font-medium">Project</label>
+                  <Select
+                    value={quickProjectId || activeData.projects[0]?.id || ""}
+                    items={projectItems}
+                    onValueChange={(val) => {
+                      if (val) setQuickProjectId(val)
+                    }}
+                  >
+                    <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      <SelectGroup>
+                        {activeData.projects.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            [{p.key_prefix}] {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-muted-foreground text-xs font-medium">Title</label>
+                <Input
+                  autoFocus
+                  value={quickTitle}
+                  onChange={(e) => setQuickTitle(e.target.value)}
+                  placeholder={
+                    !isAuthenticated
+                      ? "Sign in with GitHub to save tasks — type to preview..."
+                      : quickMode === "project"
+                        ? "e.g. Implement webhook signature check"
+                        : "Add a daily goal task for today..."
+                  }
+                  className="h-9 rounded-xl"
+                  required
+                />
+              </div>
+
+              {quickMode === "project" && (
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground text-xs font-medium">
+                    Description (optional)
+                  </label>
+                  <Input
+                    value={quickDescription}
+                    onChange={(e) => setQuickDescription(e.target.value)}
+                    placeholder="Notes or commit hints"
+                    className="h-9 rounded-xl"
+                  />
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground text-xs font-medium">Priority</label>
+                  <Select
+                    value={quickPriority}
+                    items={PRIORITY_LABELS}
+                    onValueChange={(val) => {
+                      if (val) setQuickPriority(val as "low" | "medium" | "high" | "urgent")
+                    }}
+                  >
+                    <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      <SelectGroup>
+                        <SelectItem value="urgent">Urgent</SelectItem>
+                        <SelectItem value="high">High</SelectItem>
+                        <SelectItem value="medium">Medium</SelectItem>
+                        <SelectItem value="low">Low</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {quickMode === "project" && (
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">
+                      Due date (optional)
+                    </label>
+                    <DatePicker
+                      value={quickDueDate}
+                      onChange={setQuickDueDate}
+                      placeholder="Due date"
+                      allowClear
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-xl"
+                  onClick={() => setShowQuickTask(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={quickSubmitting} className="rounded-xl">
+                  {quickSubmitting
+                    ? "Saving..."
+                    : quickMode === "project"
+                      ? "Create Project Task"
+                      : "Save Daily Task"}
+                </Button>
+              </DialogFooter>
             </form>
-          </Card>
-        )}
+          </DialogContent>
+        </Dialog>
 
         {/* Bento Overview Row (Image 3 aesthetic) */}
         <section className="grid gap-4 lg:grid-cols-12">

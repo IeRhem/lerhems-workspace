@@ -14,8 +14,24 @@ import {
   CardHeader,
   CardTitle,
 } from "@workspace/ui/components/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui/components/dialog"
 import { Input } from "@workspace/ui/components/input"
 import { Progress } from "@workspace/ui/components/progress"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@workspace/ui/components/select"
 
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
@@ -25,6 +41,9 @@ export default function ProjectsPage() {
   const [name, setName] = React.useState("")
   const [keyPrefix, setKeyPrefix] = React.useState("")
   const [description, setDescription] = React.useState("")
+  const [selectedRepoId, setSelectedRepoId] = React.useState<string>("none")
+  const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
+  const [creating, setCreating] = React.useState(false)
   const [syncMessage, setSyncMessage] = React.useState<string | null>(null)
   const [syncingId, setSyncingId] = React.useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null)
@@ -50,24 +69,67 @@ export default function ProjectsPage() {
     },
   })
 
+  const availableReposQuery = useQuery({
+    queryKey: ["github-available-repos"],
+    enabled: isAuthenticated && createDialogOpen,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/projects/github/available-repos")
+      if (error) throw error
+      return data
+    },
+  })
+
+  const repoSelectItems = React.useMemo(() => {
+    const map: Record<string, string> = { none: "Link later (none)" }
+    for (const repo of availableReposQuery.data ?? []) {
+      map[String(repo.github_repo_id)] = `${repo.full_name} (${repo.private ? "Private" : "Public"})`
+    }
+    return map
+  }, [availableReposQuery.data])
+
   async function handleCreateProject(event: React.FormEvent) {
     event.preventDefault()
     if (!name.trim() || !keyPrefix.trim()) return
-    await apiClient.POST("/api/v1/projects", {
-      body: {
-        name: name.trim(),
-        key_prefix: keyPrefix.trim().toUpperCase(),
-        description: description.trim() || null,
-        accent_color: "#84cc16",
-        status: "active",
-        is_public: false,
-      },
-    })
-    setName("")
-    setKeyPrefix("")
-    setDescription("")
-    await queryClient.invalidateQueries({ queryKey: ["projects"] })
-    await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+    setCreating(true)
+    try {
+      const { data: created, error } = await apiClient.POST("/api/v1/projects", {
+        body: {
+          name: name.trim(),
+          key_prefix: keyPrefix.trim().toUpperCase(),
+          description: description.trim() || null,
+          accent_color: "#84cc16",
+          status: "active",
+          is_public: false,
+        },
+      })
+      if (error || !created) return
+
+      if (selectedRepoId !== "none") {
+        const chosenRepo = (availableReposQuery.data ?? []).find(
+          (repo) => String(repo.github_repo_id) === selectedRepoId
+        )
+        if (chosenRepo) {
+          await apiClient.POST("/api/v1/projects/{project_id}/repos", {
+            params: { path: { project_id: created.id } },
+            body: {
+              github_repo_id: chosenRepo.github_repo_id,
+              full_name: chosenRepo.full_name,
+              default_branch: chosenRepo.default_branch,
+            },
+          })
+        }
+      }
+
+      setName("")
+      setKeyPrefix("")
+      setDescription("")
+      setSelectedRepoId("none")
+      setCreateDialogOpen(false)
+      await queryClient.invalidateQueries({ queryKey: ["projects"] })
+      await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+    } finally {
+      setCreating(false)
+    }
   }
 
   async function handleSync(projectId: string) {
@@ -113,7 +175,11 @@ export default function ProjectsPage() {
               commits.
             </p>
           </div>
-          {!isAuthenticated && (
+          {isAuthenticated ? (
+            <Button className="rounded-full" onClick={() => setCreateDialogOpen(true)}>
+              + New Project
+            </Button>
+          ) : (
             <a href="/api/v1/auth/github/login">
               <Button className="rounded-full">Login with GitHub to Manage Projects</Button>
             </a>
@@ -128,41 +194,130 @@ export default function ProjectsPage() {
 
         {isAuthenticated ? (
           <>
-            <Card className="rounded-2xl p-4">
-              <form onSubmit={handleCreateProject} className="grid gap-3 sm:grid-cols-4">
-                <Input
-                  placeholder="Project name (e.g. API v2)"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="h-8 rounded-xl"
-                  required
-                />
-                <Input
-                  placeholder="Key prefix (e.g. API)"
-                  value={keyPrefix}
-                  maxLength={12}
-                  onChange={(e) => setKeyPrefix(e.target.value.toUpperCase())}
-                  className="h-8 rounded-xl font-mono"
-                  required
-                />
-                <Input
-                  placeholder="Short description (optional)"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="h-8 rounded-xl"
-                />
-                <Button type="submit" size="lg" className="rounded-xl">
-                  Create Project
-                </Button>
-              </form>
-            </Card>
+            <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+              <DialogContent className="sm:max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>New Project</DialogTitle>
+                  <DialogDescription>
+                    Create a project and optionally link a GitHub repository for commit tracking.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <form onSubmit={handleCreateProject} className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label className="text-muted-foreground text-xs font-medium">
+                        Project name
+                      </label>
+                      <Input
+                        autoFocus
+                        placeholder="e.g. API v2"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="h-9 rounded-xl"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-muted-foreground text-xs font-medium">
+                        Key prefix
+                      </label>
+                      <Input
+                        placeholder="e.g. API"
+                        value={keyPrefix}
+                        maxLength={12}
+                        onChange={(e) => setKeyPrefix(e.target.value.toUpperCase())}
+                        className="h-9 rounded-xl font-mono"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-muted-foreground text-xs font-medium">
+                      Description (optional)
+                    </label>
+                    <Input
+                      placeholder="Short description of this project"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      className="h-9 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-muted-foreground text-xs font-medium">
+                        GitHub repository (optional)
+                      </label>
+                      {availableReposQuery.isError && (
+                        <a href="/api/v1/auth/github/login">
+                          <Button type="button" size="xs" variant="outline" className="rounded-full">
+                            Reconnect GitHub
+                          </Button>
+                        </a>
+                      )}
+                    </div>
+                    <Select
+                      value={selectedRepoId}
+                      items={repoSelectItems}
+                      onValueChange={(val) => {
+                        if (val) setSelectedRepoId(val)
+                      }}
+                    >
+                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value="none">Link later (none)</SelectItem>
+                          {(availableReposQuery.data ?? []).map((repo) => (
+                            <SelectItem
+                              key={repo.github_repo_id}
+                              value={String(repo.github_repo_id)}
+                            >
+                              {repo.full_name} ({repo.private ? "Private" : "Public"})
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    {availableReposQuery.isLoading && (
+                      <p className="text-muted-foreground text-[11px]">
+                        Loading your GitHub repositories...
+                      </p>
+                    )}
+                    {availableReposQuery.isError && (
+                      <p className="text-destructive text-[11px]">
+                        GitHub session expired or needs permission. Click &ldquo;Reconnect
+                        GitHub&rdquo; above to load repositories.
+                      </p>
+                    )}
+                  </div>
+
+                  <DialogFooter className="pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="rounded-xl"
+                      onClick={() => setCreateDialogOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={creating} className="rounded-xl">
+                      {creating ? "Creating..." : "Create Project"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
 
             {(projectsQuery.data ?? []).length === 0 ? (
               <Card className="rounded-2xl p-6">
                 <CardTitle>No projects yet</CardTitle>
                 <CardDescription className="mt-1">
-                  Create your first project above, then open it to attach a GitHub repository and
-                  add tasks.
+                  Click &ldquo;+ New Project&rdquo; to create your first project, link a GitHub
+                  repository, and add tasks.
                 </CardDescription>
               </Card>
             ) : (
