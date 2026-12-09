@@ -18,6 +18,7 @@ import { Progress } from "@workspace/ui/components/progress"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -254,10 +255,13 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     repo.full_name.toLowerCase().includes(repoSearch.trim().toLowerCase())
   )
 
-  const selectedGoalTitle =
-    linkedGoalId === "none"
-      ? "No goal"
-      : ((goalsQuery.data ?? []).find((g) => g.id === linkedGoalId)?.title ?? "Select goal")
+  const linkedGoalItems = React.useMemo(() => {
+    const map: Record<string, string> = { none: "No goal" }
+    for (const goal of goalsQuery.data ?? []) {
+      map[goal.id] = goal.title
+    }
+    return map
+  }, [goalsQuery.data])
 
   if (!isAuthenticated) {
     return (
@@ -338,18 +342,21 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             <div className="flex flex-wrap items-center gap-3">
               <Select
                 value={project.status}
+                items={PROJECT_STATUS_LABELS}
                 onValueChange={(val) => {
                   if (val) void handleProjectPatch({ status: val as ProjectStatus })
                 }}
               >
-                <SelectTrigger className="h-8 w-32 rounded-xl">
-                  <SelectValue>{PROJECT_STATUS_LABELS[project.status]}</SelectValue>
+                <SelectTrigger className="w-32 rounded-xl data-[size=default]:h-8">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="paused">Paused</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="archived">Archived</SelectItem>
+                  <SelectGroup>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="paused">Paused</SelectItem>
+                    <SelectItem value="completed">Completed</SelectItem>
+                    <SelectItem value="archived">Archived</SelectItem>
+                  </SelectGroup>
                 </SelectContent>
               </Select>
 
@@ -527,18 +534,21 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 />
                 <Select
                   value={taskPriority}
+                  items={PRIORITY_LABELS}
                   onValueChange={(val) => {
                     if (val) setTaskPriority(val as PriorityLevel)
                   }}
                 >
-                  <SelectTrigger className="h-8 w-full rounded-xl">
-                    <SelectValue>{PRIORITY_LABELS[taskPriority]}</SelectValue>
+                  <SelectTrigger className="w-full rounded-xl data-[size=default]:h-8">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false}>
-                    <SelectItem value="low">Low</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="urgent">Urgent</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="medium">Medium</SelectItem>
+                      <SelectItem value="high">High</SelectItem>
+                      <SelectItem value="urgent">Urgent</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
 
@@ -552,20 +562,23 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   {(goalsQuery.data ?? []).length > 0 && (
                     <Select
                       value={linkedGoalId}
+                      items={linkedGoalItems}
                       onValueChange={(val) => {
                         if (val) setLinkedGoalId(val)
                       }}
                     >
-                      <SelectTrigger className="h-8 max-w-36 rounded-xl">
-                        <SelectValue>{selectedGoalTitle}</SelectValue>
+                      <SelectTrigger className="max-w-36 rounded-xl data-[size=default]:h-8">
+                        <SelectValue />
                       </SelectTrigger>
                       <SelectContent alignItemWithTrigger={false}>
-                        <SelectItem value="none">No goal</SelectItem>
-                        {(goalsQuery.data ?? []).map((goal) => (
-                          <SelectItem key={goal.id} value={goal.id}>
-                            {goal.title}
-                          </SelectItem>
-                        ))}
+                        <SelectGroup>
+                          <SelectItem value="none">No goal</SelectItem>
+                          {(goalsQuery.data ?? []).map((goal) => (
+                            <SelectItem key={goal.id} value={goal.id}>
+                              {goal.title}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
                       </SelectContent>
                     </Select>
                   )}
@@ -664,18 +677,21 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     <div className="flex shrink-0 items-center gap-2">
                       <Select
                         value={task.status}
+                        items={TASK_STATUS_LABELS}
                         onValueChange={(val) => {
                           if (val) void handleTaskStatusChange(task.id, val as TaskStatus)
                         }}
                       >
-                        <SelectTrigger className="h-8 w-32 rounded-xl">
-                          <SelectValue>{TASK_STATUS_LABELS[task.status]}</SelectValue>
+                        <SelectTrigger className="w-32 rounded-xl data-[size=default]:h-8">
+                          <SelectValue />
                         </SelectTrigger>
                         <SelectContent alignItemWithTrigger={false}>
-                          <SelectItem value="todo">Todo</SelectItem>
-                          <SelectItem value="in_progress">In Progress</SelectItem>
-                          <SelectItem value="needs_review">Needs Review</SelectItem>
-                          <SelectItem value="done">Done</SelectItem>
+                          <SelectGroup>
+                            <SelectItem value="todo">Todo</SelectItem>
+                            <SelectItem value="in_progress">In Progress</SelectItem>
+                            <SelectItem value="needs_review">Needs Review</SelectItem>
+                            <SelectItem value="done">Done</SelectItem>
+                          </SelectGroup>
                         </SelectContent>
                       </Select>
                       <Button size="sm" variant="ghost" onClick={() => handleDeleteTask(task.id)}>

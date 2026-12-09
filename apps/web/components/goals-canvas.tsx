@@ -33,6 +33,7 @@ type GoalFlowData = {
   isAuthenticated: boolean
   onToggleDone: (goal: GoalTreeNode) => void
   onNumericStep: (goal: GoalTreeNode, delta: number) => void
+  onDeleteGoal: (goalId: string) => void
 }
 
 type GoalFlowNodeType = Node<GoalFlowData, "goalNode">
@@ -61,7 +62,7 @@ const HORIZON_DOT: Record<string, { dot: string; indicator: string; glow: string
 }
 
 function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
-  const { goal, isAuthenticated, onToggleDone, onNumericStep } = data
+  const { goal, isAuthenticated, onToggleDone, onNumericStep, onDeleteGoal } = data
   const style = HORIZON_DOT[goal.horizon] ?? {
     dot: "bg-[#e2ff54]",
     indicator: "[&_[data-slot=progress-indicator]]:bg-[#e2ff54]",
@@ -132,25 +133,38 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
             </div>
           </div>
         ) : (
-          <div className="flex w-full items-center justify-between">
+          <div className="flex w-full items-center justify-between gap-1.5">
             <span className="text-[11px] text-neutral-400 capitalize">
               {goal.status.replace("_", " ")}
             </span>
-            <Button
-              type="button"
-              size="xs"
-              variant={goal.status === "done" ? "secondary" : "outline"}
-              disabled={!isAuthenticated}
-              onClick={() => onToggleDone(goal)}
-              className={cn(
-                "rounded-full",
-                goal.status === "done"
-                  ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                  : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="xs"
+                variant={goal.status === "done" ? "secondary" : "outline"}
+                disabled={!isAuthenticated}
+                onClick={() => onToggleDone(goal)}
+                className={cn(
+                  "rounded-full",
+                  goal.status === "done"
+                    ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                    : "border-white/15 bg-white/10 text-white hover:bg-white/20"
+                )}
+              >
+                {goal.status === "done" ? "Done ✓" : "Mark Done"}
+              </Button>
+              {isAuthenticated && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onDeleteGoal(goal.id)}
+                  className="text-neutral-400 hover:bg-white/10 hover:text-rose-400"
+                >
+                  ×
+                </Button>
               )}
-            >
-              {goal.status === "done" ? "Done ✓" : "Mark Done"}
-            </Button>
+            </div>
           </div>
         )}
       </div>
@@ -171,6 +185,7 @@ function buildGraphFromTree(
   isAuthenticated: boolean,
   onToggleDone: (goal: GoalTreeNode) => void,
   onNumericStep: (goal: GoalTreeNode, delta: number) => void,
+  onDeleteGoal: (goalId: string) => void,
   ignoreSavedCoords = false
 ): { nodes: GoalFlowNodeType[]; edges: Edge[] } {
   const nodes: GoalFlowNodeType[] = []
@@ -200,7 +215,7 @@ function buildGraphFromTree(
       id: node.id,
       type: "goalNode",
       position: { x, y },
-      data: { goal: node, isAuthenticated, onToggleDone, onNumericStep },
+      data: { goal: node, isAuthenticated, onToggleDone, onNumericStep, onDeleteGoal },
     })
 
     for (const child of node.children) {
@@ -228,6 +243,7 @@ export function GoalsCanvas({
   isAuthenticated,
   onToggleDone,
   onNumericStep,
+  onDeleteGoal,
   onFocusCreateForm,
   onRefresh,
 }: {
@@ -235,6 +251,7 @@ export function GoalsCanvas({
   isAuthenticated: boolean
   onToggleDone: (goal: GoalTreeNode) => void
   onNumericStep: (goal: GoalTreeNode, delta: number) => void
+  onDeleteGoal: (goalId: string) => void
   onFocusCreateForm: () => void
   onRefresh: () => Promise<void>
 }) {
@@ -248,11 +265,12 @@ export function GoalsCanvas({
       isAuthenticated,
       onToggleDone,
       onNumericStep,
+      onDeleteGoal,
       false
     )
     setNodes(built.nodes)
     setEdges(built.edges)
-  }, [treeNodes, isAuthenticated, onToggleDone, onNumericStep, setNodes, setEdges])
+  }, [treeNodes, isAuthenticated, onToggleDone, onNumericStep, onDeleteGoal, setNodes, setEdges])
 
   const handleNodeDragStop: OnNodeDrag<GoalFlowNodeType> = async (_, node) => {
     if (!isAuthenticated) return
@@ -273,6 +291,7 @@ export function GoalsCanvas({
       isAuthenticated,
       onToggleDone,
       onNumericStep,
+      onDeleteGoal,
       true
     )
     setNodes(built.nodes)
@@ -335,20 +354,35 @@ export function GoalsCanvas({
         </div>
       </div>
 
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeDragStop={handleNodeDragStop}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.25 }}
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#ffffff24" />
-        <Controls className="!border-white/10 !bg-[#151518] !text-white" />
-      </ReactFlow>
+      {treeNodes.length === 0 ? (
+        <div className="flex h-full items-center justify-center p-6 text-center">
+          <div className="max-w-sm space-y-2 rounded-2xl border border-white/10 bg-[#151518]/90 p-6 text-white">
+            <p className="text-sm font-semibold">
+              {isAuthenticated ? "No goals on your canvas yet" : "Sign in to build your goal graph"}
+            </p>
+            <p className="text-xs text-neutral-400">
+              {isAuthenticated
+                ? "Use the form above to add a Yearly goal, then break it down into Monthly, Weekly, and Daily nodes."
+                : "Log in with GitHub to create and organize your Yearly → Daily goals."}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeDragStop={handleNodeDragStop}
+          nodeTypes={nodeTypes}
+          fitView
+          fitViewOptions={{ padding: 0.25 }}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#ffffff24" />
+          <Controls className="!border-white/10 !bg-[#151518] !text-white" />
+        </ReactFlow>
+      )}
 
       {/* Bottom Floating Dock inspired by Image 2 */}
       <div className="pointer-events-none absolute right-0 bottom-4 left-0 z-10 flex justify-center px-4">

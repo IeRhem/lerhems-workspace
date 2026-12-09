@@ -42,10 +42,12 @@ export function GoalsRoadmapView({
   treeNodes,
   isAuthenticated,
   onToggleDone,
+  onDeleteGoal,
 }: {
   treeNodes: GoalTreeNode[]
   isAuthenticated: boolean
   onToggleDone: (goal: GoalTreeNode) => void
+  onDeleteGoal: (goalId: string) => void
 }) {
   const flat = React.useMemo(() => flattenNodes(treeNodes), [treeNodes])
   const completedCount = flat.filter((g) => g.status === "done").length
@@ -103,77 +105,97 @@ export function GoalsRoadmapView({
         </div>
 
         <Card className="bg-card/60 space-y-4 rounded-[26px] p-5">
-          {flat.map((goal, idx) => {
-            const done = goal.status === "done"
-            return (
-              <div key={goal.id} className="relative flex items-stretch gap-3">
-                <div className="flex flex-col items-center pt-4">
-                  <span
-                    className={cn(
-                      "flex size-6 shrink-0 items-center justify-center rounded-full border text-[11px]",
-                      done
-                        ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
-                        : "border-border bg-background text-muted-foreground"
+          {flat.length === 0 ? (
+            <p className="text-muted-foreground py-4 text-center text-xs">
+              {isAuthenticated
+                ? "No goals yet. Create your first goal above to see your roadmap."
+                : "Sign in with GitHub to view your goal roadmap."}
+            </p>
+          ) : (
+            flat.map((goal, idx) => {
+              const done = goal.status === "done"
+              return (
+                <div key={goal.id} className="relative flex items-stretch gap-3">
+                  <div className="flex flex-col items-center pt-4">
+                    <span
+                      className={cn(
+                        "flex size-6 shrink-0 items-center justify-center rounded-full border text-[11px]",
+                        done
+                          ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                          : "border-border bg-background text-muted-foreground"
+                      )}
+                    >
+                      {done ? <CheckIcon className="size-3" /> : idx + 1}
+                    </span>
+                    {idx < flat.length - 1 && (
+                      <div className="border-border mt-1.5 w-px flex-1 border-l border-dashed" />
                     )}
-                  >
-                    {done ? <CheckIcon className="size-3" /> : idx + 1}
-                  </span>
-                  {idx < flat.length - 1 && (
-                    <div className="border-border mt-1.5 w-px flex-1 border-l border-dashed" />
-                  )}
-                </div>
-
-                <Card className="flex-1 flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <Badge
-                        variant="secondary"
-                        className="bg-primary/15 text-primary font-mono uppercase"
-                      >
-                        {goal.horizon}
-                      </Badge>
-                      <span className="text-muted-foreground font-mono">
-                        {goal.period_start} → {goal.period_end}
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-semibold">{goal.title}</h3>
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <Badge
-                        variant="secondary"
-                        className={cn(
-                          done
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        {done ? "Completed" : "Upcoming"}
-                      </Badge>
-                      <span className="text-muted-foreground font-mono text-[11px]">
-                        {goal.progress_percent}%
-                      </span>
-                    </div>
                   </div>
 
-                  {goal.metric_type !== "numeric" && (
-                    <Button
-                      type="button"
-                      size="icon-lg"
-                      variant={done ? "default" : "outline"}
-                      disabled={!isAuthenticated}
-                      onClick={() => onToggleDone(goal)}
-                      className={cn(
-                        "rounded-full",
-                        done && "bg-foreground text-background hover:bg-foreground/90"
+                  <Card className="flex-1 flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <Badge
+                          variant="secondary"
+                          className="bg-primary/15 text-primary font-mono uppercase"
+                        >
+                          {goal.horizon}
+                        </Badge>
+                        <span className="text-muted-foreground font-mono">
+                          {goal.period_start} → {goal.period_end}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-semibold">{goal.title}</h3>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <Badge
+                          variant="secondary"
+                          className={cn(
+                            done
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {done ? "Completed" : "Upcoming"}
+                        </Badge>
+                        <span className="text-muted-foreground font-mono text-[11px]">
+                          {goal.progress_percent}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {goal.metric_type !== "numeric" && (
+                        <Button
+                          type="button"
+                          size="icon-lg"
+                          variant={done ? "default" : "outline"}
+                          disabled={!isAuthenticated}
+                          onClick={() => onToggleDone(goal)}
+                          className={cn(
+                            "rounded-full",
+                            done && "bg-foreground text-background hover:bg-foreground/90"
+                          )}
+                          aria-label={done ? "Mark incomplete" : "Mark complete"}
+                        >
+                          <CheckIcon className="size-3.5" />
+                        </Button>
                       )}
-                      aria-label={done ? "Mark incomplete" : "Mark complete"}
-                    >
-                      <CheckIcon className="size-3.5" />
-                    </Button>
-                  )}
-                </Card>
-              </div>
-            )
-          })}
+                      {isAuthenticated && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => onDeleteGoal(goal.id)}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </div>
+                  </Card>
+                </div>
+              )
+            })
+          )}
         </Card>
       </div>
 

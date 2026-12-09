@@ -11,6 +11,7 @@ import { Input } from "@workspace/ui/components/input"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -397,18 +398,21 @@ export function WorkspaceDashboard() {
               />
               <Select
                 value={quickPriority}
+                items={PRIORITY_LABELS}
                 onValueChange={(val) => {
                   if (val) setQuickPriority(val as "low" | "medium" | "high" | "urgent")
                 }}
               >
-                <SelectTrigger className="h-8 w-28 rounded-full px-3">
-                  <SelectValue>{PRIORITY_LABELS[quickPriority]}</SelectValue>
+                <SelectTrigger className="w-28 rounded-full px-3 data-[size=default]:h-8">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
-                  <SelectItem value="urgent">Urgent</SelectItem>
-                  <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="medium">Medium</SelectItem>
-                  <SelectItem value="low">Low</SelectItem>
+                  <SelectGroup>
+                    <SelectItem value="urgent">Urgent</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                  </SelectGroup>
                 </SelectContent>
               </Select>
               <Button type="submit" size="sm" className="h-8 rounded-full px-4">

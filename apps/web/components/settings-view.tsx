@@ -15,6 +15,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -150,20 +151,23 @@ export function SettingsView() {
               {isAuthenticated ? (
                 <Select
                   value={currentThreshold}
+                  items={THRESHOLD_LABELS}
                   onValueChange={(val) => {
                     if (val) void updateAutoApprove(val)
                   }}
                 >
-                  <SelectTrigger className="h-9 w-full rounded-xl">
-                    <SelectValue>{THRESHOLD_LABELS[currentThreshold] ?? currentThreshold}</SelectValue>
+                  <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false}>
-                    <SelectItem value="manual">
-                      Manual Review (Recommended — 1-click Approve/Dismiss)
-                    </SelectItem>
-                    <SelectItem value="0.95">Auto-complete at &gt;= 95% confidence</SelectItem>
-                    <SelectItem value="0.9">Auto-complete at &gt;= 90% confidence</SelectItem>
-                    <SelectItem value="0.85">Auto-complete at &gt;= 85% confidence</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="manual">
+                        Manual Review (Recommended — 1-click Approve/Dismiss)
+                      </SelectItem>
+                      <SelectItem value="0.95">Auto-complete at &gt;= 95% confidence</SelectItem>
+                      <SelectItem value="0.9">Auto-complete at &gt;= 90% confidence</SelectItem>
+                      <SelectItem value="0.85">Auto-complete at &gt;= 85% confidence</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               ) : (
