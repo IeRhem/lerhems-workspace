@@ -19,6 +19,7 @@ import {
   SettingsIcon,
   TargetGraphIcon,
 } from "@/components/icons"
+import { WorkspaceLogo } from "@/components/workspace-logo"
 import { apiClient } from "@/lib/api"
 
 const navItems = [
@@ -86,12 +87,11 @@ export function WorkspaceShell({
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex items-center gap-2.5 text-sm font-semibold tracking-tight"
+              className="flex items-center gap-2.5 text-sm font-semibold tracking-tight transition-transform hover:scale-[1.02]"
               title="Workspace Home"
+              aria-label="Workspace Home"
             >
-              <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff9c38] to-[#e2ff54] text-base font-extrabold text-neutral-950 shadow-xs">
-                W
-              </span>
+              <WorkspaceLogo size="md" />
             </Link>
 
             <Badge

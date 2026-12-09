@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 64" fill="none">
+  <defs>
+    <linearGradient id="wsl-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A1A20" />
+      <stop offset="100%" stop-color="#0D0D10" />
+    </linearGradient>
+    <linearGradient id="wsl-ring" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB347" />
+      <stop offset="55%" stop-color="#FF9C38" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+    <linearGradient id="wsl-node" x1="38" y1="12" x2="52" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEFF7A" />
+      <stop offset="100%" stop-color="#D4F73F" />
+    </linearGradient>
+  </defs>
+
+  <!-- Brand Emblem -->
+  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#wsl-bg)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="16.25" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5" />
+  <path
+    d="M 47.56 35.1 A 16 16 0 1 1 28.9 16.44"
+    stroke="url(#wsl-ring)"
+    stroke-width="6.5"
+    stroke-linecap="round"
+  />
+  <circle cx="32" cy="32" r="5.25" fill="#FF9C38" />
+  <path
+    d="M 35.5 28.5 L 44.5 19.5"
+    stroke="#E2FF54"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+  <circle cx="46" cy="18" r="5.25" fill="url(#wsl-node)" />
+  <circle cx="46" cy="18" r="2.1" fill="#111114" />
+
+  <!-- Wordmark: WORKSPACE with target-ring O -->
+  <text
+    x="78"
+    y="41"
+    font-family="'DM Sans', 'Inter', system-ui, -apple-system, sans-serif"
+    font-size="26"
+    font-weight="800"
+    letter-spacing="1.2"
+    fill="#F8FAFC"
+  >W</text>
+
+  <!-- Signature Orange Target 'O' -->
+  <circle cx="117" cy="32" r="9.2" stroke="#FF9C38" stroke-width="4.2" />
+  <circle cx="117" cy="32" r="3.1" fill="#E2FF54" />
+
+  <text
+    x="131"
+    y="41"
+    font-family="'DM Sans', 'Inter', system-ui, -apple-system, sans-serif"
+    font-size="26"
+    font-weight="800"
+    letter-spacing="1.2"
+    fill="#F8FAFC"
+  >RKSPACE</text>
+</svg>

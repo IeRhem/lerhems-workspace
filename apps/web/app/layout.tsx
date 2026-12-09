@@ -14,9 +14,14 @@ const fontMono = Geist_Mono({
 
 export const viewport: Viewport = {
   colorScheme: "dark light",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#111114" },
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+  ],
 }
 
 export const metadata: Metadata = {
+  applicationName: "Workspace",
   title: "Workspace — Projects, Goals & GitHub Proof-of-Work",
   description:
     "Developer-first project & task manager synced with GitHub commits alongside Yearly, Monthly, Weekly, and Daily personal goals.",

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ws-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A1A20" />
+      <stop offset="100%" stop-color="#0D0D10" />
+    </linearGradient>
+    <linearGradient id="ws-ring" x1="14" y1="14" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB347" />
+      <stop offset="55%" stop-color="#FF9C38" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+    <linearGradient id="ws-node" x1="38" y1="12" x2="52" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEFF7A" />
+      <stop offset="100%" stop-color="#D4F73F" />
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian Squircle Tile -->
+  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#ws-bg)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="16.25" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5" />
+
+  <!-- Notched Orbital Progress Arc (270 deg) -->
+  <path
+    d="M 47.56 35.1 A 16 16 0 1 1 28.9 16.44"
+    stroke="url(#ws-ring)"
+    stroke-width="6.5"
+    stroke-linecap="round"
+  />
+
+  <!-- Inner Target / Focus Core -->
+  <circle cx="32" cy="32" r="5.25" fill="#FF9C38" />
+
+  <!-- Git Commit Verification Spark Node (Top-Right Notch) -->
+  <path
+    d="M 35.5 28.5 L 44.5 19.5"
+    stroke="#E2FF54"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+  <circle cx="46" cy="18" r="5.25" fill="url(#ws-node)" />
+  <circle cx="46" cy="18" r="2.1" fill="#111114" />
+</svg>

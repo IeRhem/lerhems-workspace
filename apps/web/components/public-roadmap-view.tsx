@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@work
 import { Progress } from "@workspace/ui/components/progress"
 
 import { ArrowRightIcon } from "@/components/icons"
+import { WorkspaceLogo } from "@/components/workspace-logo"
 import { apiClient } from "@/lib/api"
 
 type PublicProjectRoadmap = components["schemas"]["PublicProjectRoadmap"]
@@ -75,10 +76,7 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
       <header className="border-border border-b">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4">
           <Link href="/" className="flex items-center gap-2 text-sm font-semibold">
-            <span className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff9c38] to-[#e2ff54] font-extrabold text-neutral-950">
-              W
-            </span>
-            <span className="font-heading tracking-wide uppercase">Workspace</span>
+            <WorkspaceLogo size="sm" showWordmark />
           </Link>
           <Link href="/">
             <Button size="lg" variant="outline" className="rounded-full">
