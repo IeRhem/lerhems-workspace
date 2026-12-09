@@ -2,8 +2,10 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Controller, useForm } from "react-hook-form"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import {
@@ -21,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import { Progress } from "@workspace/ui/components/progress"
 import {
@@ -37,6 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/componen
 import { DatePicker } from "@/components/date-picker"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+import { projectTaskFormSchema, type ProjectTaskFormValues } from "@/lib/schemas"
 
 type ProjectStatus = components["schemas"]["ProjectRead"]["status"]
 type TaskStatus = components["schemas"]["TaskRead"]["status"]
@@ -69,16 +73,20 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const [statusFilter, setStatusFilter] = React.useState<"all" | TaskStatus>("all")
   const [showRepoPicker, setShowRepoPicker] = React.useState(false)
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false)
-  const [creatingTask, setCreatingTask] = React.useState(false)
   const [repoSearch, setRepoSearch] = React.useState("")
   const [syncing, setSyncing] = React.useState(false)
   const [banner, setBanner] = React.useState<string | null>(null)
 
-  const [taskTitle, setTaskTitle] = React.useState("")
-  const [taskDescription, setTaskDescription] = React.useState("")
-  const [taskPriority, setTaskPriority] = React.useState<PriorityLevel>("medium")
-  const [taskDueDate, setTaskDueDate] = React.useState("")
-  const [linkedGoalId, setLinkedGoalId] = React.useState<string>("none")
+  const taskForm = useForm<ProjectTaskFormValues>({
+    resolver: zodResolver(projectTaskFormSchema),
+    defaultValues: {
+      title: "",
+      description: "",
+      priority: "medium",
+      due_date: "",
+      linked_goal_id: "none",
+    },
+  })
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -208,31 +216,25 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     }
   }
 
-  async function handleCreateTask(event: React.FormEvent) {
-    event.preventDefault()
-    if (!taskTitle.trim()) return
-    setCreatingTask(true)
-    try {
-      await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
-        params: { path: { project_id: projectId } },
-        body: {
-          title: taskTitle.trim(),
-          description: taskDescription.trim() || null,
-          status: "todo",
-          priority: taskPriority,
-          due_date: taskDueDate || null,
-          linked_goal_id: linkedGoalId === "none" ? null : linkedGoalId,
-        },
-      })
-      setTaskTitle("")
-      setTaskDescription("")
-      setTaskDueDate("")
-      setLinkedGoalId("none")
-      setTaskDialogOpen(false)
-      await refreshProjectData()
-    } finally {
-      setCreatingTask(false)
+  async function handleCreateTask(values: ProjectTaskFormValues) {
+    const { error } = await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
+      params: { path: { project_id: projectId } },
+      body: {
+        title: values.title.trim(),
+        description: values.description.trim() || null,
+        status: "todo",
+        priority: values.priority,
+        due_date: values.due_date || null,
+        linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
+      },
+    })
+    if (error) {
+      taskForm.setError("root", { message: "Could not create task. Please try again." })
+      return
     }
+    taskForm.reset()
+    setTaskDialogOpen(false)
+    await refreshProjectData()
   }
 
   async function handleTaskStatusChange(taskId: string, nextStatus: TaskStatus) {
@@ -576,7 +578,13 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             )}
           </div>
 
-          <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
+          <Dialog
+            open={taskDialogOpen}
+            onOpenChange={(open) => {
+              setTaskDialogOpen(open)
+              if (!open) taskForm.reset()
+            }}
+          >
             <DialogContent className="sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>Add Task</DialogTitle>
@@ -586,94 +594,150 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 </DialogDescription>
               </DialogHeader>
 
-              <form onSubmit={handleCreateTask} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground text-xs font-medium">Task title</label>
-                  <Input
-                    autoFocus
-                    placeholder={`New task title (auto-assigned ${project.key_prefix}-#)`}
-                    value={taskTitle}
-                    onChange={(e) => setTaskTitle(e.target.value)}
-                    className="h-9 rounded-xl"
-                    required
+              <form
+                onSubmit={taskForm.handleSubmit(handleCreateTask)}
+                noValidate
+                className="space-y-4"
+              >
+                <FieldGroup className="gap-3">
+                  <Controller
+                    control={taskForm.control}
+                    name="title"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="project-task-title">Task title</FieldLabel>
+                        <Input
+                          {...field}
+                          id="project-task-title"
+                          autoFocus
+                          aria-invalid={fieldState.invalid}
+                          placeholder={`New task title (auto-assigned ${project.key_prefix}-#)`}
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
                   />
-                </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground text-xs font-medium">
-                    Description (optional)
-                  </label>
-                  <Input
-                    placeholder="Acceptance criteria or notes"
-                    value={taskDescription}
-                    onChange={(e) => setTaskDescription(e.target.value)}
-                    className="h-9 rounded-xl"
+                  <Controller
+                    control={taskForm.control}
+                    name="description"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="project-task-description">
+                          Description (optional)
+                        </FieldLabel>
+                        <Input
+                          {...field}
+                          id="project-task-description"
+                          aria-invalid={fieldState.invalid}
+                          placeholder="Acceptance criteria or notes"
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
                   />
-                </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">Priority</label>
-                    <Select
-                      value={taskPriority}
-                      items={PRIORITY_LABELS}
-                      onValueChange={(val) => {
-                        if (val) setTaskPriority(val as PriorityLevel)
-                      }}
-                    >
-                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="low">Low</SelectItem>
-                          <SelectItem value="medium">Medium</SelectItem>
-                          <SelectItem value="high">High</SelectItem>
-                          <SelectItem value="urgent">Urgent</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Controller
+                      control={taskForm.control}
+                      name="priority"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-priority">Priority</FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={PRIORITY_LABELS}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val as PriorityLevel)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="project-task-priority"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="low">Low</SelectItem>
+                                <SelectItem value="medium">Medium</SelectItem>
+                                <SelectItem value="high">High</SelectItem>
+                                <SelectItem value="urgent">Urgent</SelectItem>
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
 
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">Due date</label>
-                    <DatePicker
-                      value={taskDueDate}
-                      onChange={setTaskDueDate}
-                      placeholder="Due date"
-                      allowClear
-                      className="h-9 text-xs"
+                    <Controller
+                      control={taskForm.control}
+                      name="due_date"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-due-date">Due date</FieldLabel>
+                          <DatePicker
+                            id="project-task-due-date"
+                            value={field.value}
+                            onChange={field.onChange}
+                            placeholder="Due date"
+                            allowClear
+                            ariaInvalid={fieldState.invalid}
+                            className="h-9 text-xs"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
                     />
                   </div>
-                </div>
 
-                {(goalsQuery.data ?? []).length > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">
-                      Linked goal (optional)
-                    </label>
-                    <Select
-                      value={linkedGoalId}
-                      items={linkedGoalItems}
-                      onValueChange={(val) => {
-                        if (val) setLinkedGoalId(val)
-                      }}
-                    >
-                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="none">No goal</SelectItem>
-                          {(goalsQuery.data ?? []).map((goal) => (
-                            <SelectItem key={goal.id} value={goal.id}>
-                              {goal.title}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {(goalsQuery.data ?? []).length > 0 && (
+                    <Controller
+                      control={taskForm.control}
+                      name="linked_goal_id"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-goal">
+                            Linked goal (optional)
+                          </FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={linkedGoalItems}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="project-task-goal"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="none">No goal</SelectItem>
+                                {(goalsQuery.data ?? []).map((goal) => (
+                                  <SelectItem key={goal.id} value={goal.id}>
+                                    {goal.title}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  )}
+                </FieldGroup>
+
+                {taskForm.formState.errors.root && (
+                  <FieldError errors={[taskForm.formState.errors.root]} />
                 )}
 
                 <DialogFooter className="pt-2">
@@ -685,8 +749,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={creatingTask} className="rounded-xl">
-                    {creatingTask ? "Adding..." : "+ Add Task"}
+                  <Button
+                    type="submit"
+                    disabled={taskForm.formState.isSubmitting}
+                    className="rounded-xl"
+                  >
+                    {taskForm.formState.isSubmitting ? "Adding..." : "+ Add Task"}
                   </Button>
                 </DialogFooter>
               </form>

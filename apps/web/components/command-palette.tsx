@@ -2,7 +2,9 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Controller, useForm } from "react-hook-form"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import {
@@ -12,10 +14,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
+import { Field, FieldError } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import { Separator } from "@workspace/ui/components/separator"
 
 import { apiClient } from "@/lib/api"
+import { commandQuickCaptureSchema, type CommandQuickCaptureValues } from "@/lib/schemas"
 
 const ROUTES = [
   { href: "/", label: "Workspace Command Center", hint: "Dashboard" },
@@ -36,8 +40,10 @@ export function CommandPalette({
   const router = useRouter()
   const queryClient = useQueryClient()
   const [query, setQuery] = React.useState("")
-  const [quickGoalTitle, setQuickGoalTitle] = React.useState("")
-  const [saving, setSaving] = React.useState(false)
+  const quickForm = useForm<CommandQuickCaptureValues>({
+    resolver: zodResolver(commandQuickCaptureSchema),
+    defaultValues: { title: "" },
+  })
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -63,8 +69,9 @@ export function CommandPalette({
   React.useEffect(() => {
     if (open) {
       setQuery("")
+      quickForm.reset({ title: "" })
     }
-  }, [open])
+  }, [open, quickForm])
 
   const normalized = query.trim().toLowerCase()
   const matchingRoutes = ROUTES.filter(
@@ -82,35 +89,33 @@ export function CommandPalette({
     router.push(href)
   }
 
-  async function handleQuickCapture(event: React.FormEvent) {
-    event.preventDefault()
-    if (!quickGoalTitle.trim() || !isAuthenticated) return
-    setSaving(true)
-    try {
-      const today = new Date().toISOString().slice(0, 10)
-      await apiClient.POST("/api/v1/goals", {
-        body: {
-          horizon: "daily",
-          period_start: today,
-          period_end: today,
-          title: quickGoalTitle.trim(),
-          metric_type: "boolean",
-          current_value: 0,
-          status: "todo",
-          priority: "medium",
-          is_public: false,
-          sort_order: 0,
-        },
-      })
-      setQuickGoalTitle("")
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["goals-tree"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-      ])
-      onOpenChange(false)
-    } finally {
-      setSaving(false)
+  async function handleQuickCapture(values: CommandQuickCaptureValues) {
+    if (!isAuthenticated) return
+    const today = new Date().toISOString().slice(0, 10)
+    const { error } = await apiClient.POST("/api/v1/goals", {
+      body: {
+        horizon: "daily",
+        period_start: today,
+        period_end: today,
+        title: values.title.trim(),
+        metric_type: "boolean",
+        current_value: 0,
+        status: "todo",
+        priority: "medium",
+        is_public: false,
+        sort_order: 0,
+      },
+    })
+    if (error) {
+      quickForm.setError("title", { message: "Could not save daily goal." })
+      return
     }
+    quickForm.reset({ title: "" })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["goals-tree"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ])
+    onOpenChange(false)
   }
 
   return (
@@ -181,16 +186,35 @@ export function CommandPalette({
         {isAuthenticated && (
           <>
             <Separator />
-            <form onSubmit={handleQuickCapture} className="flex items-center gap-2">
-              <Input
-                value={quickGoalTitle}
-                onChange={(e) => setQuickGoalTitle(e.target.value)}
-                placeholder="Quick-capture a daily goal for today..."
-                className="h-8 flex-1 rounded-xl"
+            <form
+              onSubmit={quickForm.handleSubmit(handleQuickCapture)}
+              noValidate
+              className="space-y-1.5"
+            >
+              <Controller
+                control={quickForm.control}
+                name="title"
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        {...field}
+                        aria-invalid={fieldState.invalid}
+                        placeholder="Quick-capture a daily goal for today..."
+                        className="h-8 flex-1 rounded-xl"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={quickForm.formState.isSubmitting}
+                      >
+                        {quickForm.formState.isSubmitting ? "Saving..." : "Add Daily"}
+                      </Button>
+                    </div>
+                    <FieldError errors={[fieldState.error]} />
+                  </Field>
+                )}
               />
-              <Button type="submit" size="sm" disabled={saving || !quickGoalTitle.trim()}>
-                {saving ? "Saving..." : "Add Daily"}
-              </Button>
             </form>
           </>
         )}

@@ -2,8 +2,10 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Controller, useForm, useWatch } from "react-hook-form"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card } from "@workspace/ui/components/card"
@@ -15,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import {
   Select,
@@ -38,6 +41,7 @@ import { ArrowUpRightIcon, BellIcon } from "@/components/icons"
 import { NotchedCard } from "@/components/notched-card"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+import { quickTaskFormSchema, type QuickTaskFormValues } from "@/lib/schemas"
 
 type DashboardData = components["schemas"]["DashboardResponse"]
 
@@ -243,15 +247,20 @@ export function WorkspaceDashboard() {
   >("all")
   const [dismissedPreviewIds, setDismissedPreviewIds] = React.useState<string[]>([])
   const [showQuickTask, setShowQuickTask] = React.useState(false)
-  const [quickMode, setQuickMode] = React.useState<"daily" | "project">("daily")
-  const [quickTitle, setQuickTitle] = React.useState("")
-  const [quickDescription, setQuickDescription] = React.useState("")
-  const [quickDueDate, setQuickDueDate] = React.useState("")
-  const [quickProjectId, setQuickProjectId] = React.useState("")
-  const [quickSubmitting, setQuickSubmitting] = React.useState(false)
-  const [quickPriority, setQuickPriority] = React.useState<"low" | "medium" | "high" | "urgent">(
-    "medium"
-  )
+
+  const quickForm = useForm<QuickTaskFormValues>({
+    resolver: zodResolver(quickTaskFormSchema),
+    defaultValues: {
+      mode: "daily",
+      project_id: "",
+      title: "",
+      description: "",
+      priority: "medium",
+      due_date: "",
+    },
+  })
+
+  const watchedQuickMode = useWatch({ control: quickForm.control, name: "mode" })
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -296,10 +305,10 @@ export function WorkspaceDashboard() {
 
   React.useEffect(() => {
     const firstProject = activeData.projects[0]
-    if (!quickProjectId && firstProject) {
-      setQuickProjectId(firstProject.id)
+    if (!quickForm.getValues("project_id") && firstProject) {
+      quickForm.setValue("project_id", firstProject.id)
     }
-  }, [activeData.projects, quickProjectId])
+  }, [activeData.projects, quickForm])
 
   const projectItems = React.useMemo(() => {
     const map: Record<string, string> = {}
@@ -321,65 +330,76 @@ export function WorkspaceDashboard() {
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
   }
 
-  async function handleQuickTaskCreate(event: React.FormEvent) {
-    event.preventDefault()
-    if (!quickTitle.trim()) return
+  async function handleQuickTaskCreate(values: QuickTaskFormValues) {
     if (!isAuthenticated) {
       setShowQuickTask(false)
-      setQuickTitle("")
-      setQuickDescription("")
-      setQuickDueDate("")
+      quickForm.reset({
+        mode: "daily",
+        project_id: activeData.projects[0]?.id ?? "",
+        title: "",
+        description: "",
+        priority: "medium",
+        due_date: "",
+      })
       return
     }
-    setQuickSubmitting(true)
-    try {
-      if (quickMode === "project") {
-        const targetProjectId = quickProjectId || activeData.projects[0]?.id
-        if (!targetProjectId) return
-        await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
-          params: { path: { project_id: targetProjectId } },
-          body: {
-            title: quickTitle.trim(),
-            description: quickDescription.trim() || null,
-            status: "todo",
-            priority: quickPriority,
-            due_date: quickDueDate || null,
-          },
-        })
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-          queryClient.invalidateQueries({ queryKey: ["projects"] }),
-          queryClient.invalidateQueries({ queryKey: ["project", targetProjectId] }),
-          queryClient.invalidateQueries({ queryKey: ["project-tasks", targetProjectId] }),
-        ])
-      } else {
-        const today = new Date().toISOString().slice(0, 10)
-        await apiClient.POST("/api/v1/goals", {
-          body: {
-            horizon: "daily",
-            period_start: today,
-            period_end: today,
-            title: quickTitle.trim(),
-            metric_type: "boolean",
-            current_value: 0,
-            status: "todo",
-            priority: quickPriority,
-            is_public: false,
-            sort_order: 0,
-          },
-        })
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-          queryClient.invalidateQueries({ queryKey: ["goals-tree"] }),
-        ])
+    if (values.mode === "project") {
+      const targetProjectId = values.project_id || activeData.projects[0]?.id
+      if (!targetProjectId) return
+      const { error } = await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
+        params: { path: { project_id: targetProjectId } },
+        body: {
+          title: values.title.trim(),
+          description: values.description.trim() || null,
+          status: "todo",
+          priority: values.priority,
+          due_date: values.due_date || null,
+        },
+      })
+      if (error) {
+        quickForm.setError("root", { message: "Could not create project task. Please try again." })
+        return
       }
-      setQuickTitle("")
-      setQuickDescription("")
-      setQuickDueDate("")
-      setShowQuickTask(false)
-    } finally {
-      setQuickSubmitting(false)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["project", targetProjectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project-tasks", targetProjectId] }),
+      ])
+    } else {
+      const today = new Date().toISOString().slice(0, 10)
+      const { error } = await apiClient.POST("/api/v1/goals", {
+        body: {
+          horizon: "daily",
+          period_start: today,
+          period_end: today,
+          title: values.title.trim(),
+          metric_type: "boolean",
+          current_value: 0,
+          status: "todo",
+          priority: values.priority,
+          is_public: false,
+          sort_order: 0,
+        },
+      })
+      if (error) {
+        quickForm.setError("root", { message: "Could not save daily goal. Please try again." })
+        return
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["goals-tree"] }),
+      ])
     }
+    quickForm.reset({
+      mode: "daily",
+      project_id: activeData.projects[0]?.id ?? "",
+      title: "",
+      description: "",
+      priority: "medium",
+      due_date: "",
+    })
+    setShowQuickTask(false)
   }
 
   return (
@@ -445,7 +465,22 @@ export function WorkspaceDashboard() {
           </div>
         </section>
 
-        <Dialog open={showQuickTask} onOpenChange={setShowQuickTask}>
+        <Dialog
+          open={showQuickTask}
+          onOpenChange={(open) => {
+            setShowQuickTask(open)
+            if (!open) {
+              quickForm.reset({
+                mode: "daily",
+                project_id: activeData.projects[0]?.id ?? "",
+                title: "",
+                description: "",
+                priority: "medium",
+                due_date: "",
+              })
+            }
+          }}
+        >
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
               <DialogTitle>New Task</DialogTitle>
@@ -455,9 +490,11 @@ export function WorkspaceDashboard() {
             </DialogHeader>
 
             <Tabs
-              value={quickMode}
+              value={watchedQuickMode}
               onValueChange={(val) => {
-                if (val === "daily" || val === "project") setQuickMode(val)
+                if (val === "daily" || val === "project") {
+                  quickForm.setValue("mode", val, { shouldValidate: true })
+                }
               }}
             >
               <TabsList className="grid w-full grid-cols-2 rounded-full">
@@ -474,104 +511,162 @@ export function WorkspaceDashboard() {
               </TabsList>
             </Tabs>
 
-            <form onSubmit={handleQuickTaskCreate} className="space-y-3">
-              {quickMode === "project" && (
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground text-xs font-medium">Project</label>
-                  <Select
-                    value={quickProjectId || activeData.projects[0]?.id || ""}
-                    items={projectItems}
-                    onValueChange={(val) => {
-                      if (val) setQuickProjectId(val)
-                    }}
-                  >
-                    <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      <SelectGroup>
-                        {activeData.projects.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            [{p.key_prefix}] {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <label className="text-muted-foreground text-xs font-medium">Title</label>
-                <Input
-                  autoFocus
-                  value={quickTitle}
-                  onChange={(e) => setQuickTitle(e.target.value)}
-                  placeholder={
-                    !isAuthenticated
-                      ? "Sign in with GitHub to save tasks — type to preview..."
-                      : quickMode === "project"
-                        ? "e.g. Implement webhook signature check"
-                        : "Add a daily goal task for today..."
-                  }
-                  className="h-9 rounded-xl"
-                  required
-                />
-              </div>
-
-              {quickMode === "project" && (
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground text-xs font-medium">
-                    Description (optional)
-                  </label>
-                  <Input
-                    value={quickDescription}
-                    onChange={(e) => setQuickDescription(e.target.value)}
-                    placeholder="Notes or commit hints"
-                    className="h-9 rounded-xl"
+            <form
+              onSubmit={quickForm.handleSubmit(handleQuickTaskCreate)}
+              noValidate
+              className="space-y-4"
+            >
+              <FieldGroup className="gap-3">
+                {watchedQuickMode === "project" && (
+                  <Controller
+                    control={quickForm.control}
+                    name="project_id"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="quick-task-project">Project</FieldLabel>
+                        <Select
+                          value={field.value || activeData.projects[0]?.id || ""}
+                          items={projectItems}
+                          onValueChange={(val) => {
+                            if (val) field.onChange(val)
+                          }}
+                        >
+                          <SelectTrigger
+                            id="quick-task-project"
+                            aria-invalid={fieldState.invalid}
+                            className="w-full rounded-xl data-[size=default]:h-9"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              {activeData.projects.map((p) => (
+                                <SelectItem key={p.id} value={p.id}>
+                                  [{p.key_prefix}] {p.name}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
                   />
-                </div>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground text-xs font-medium">Priority</label>
-                  <Select
-                    value={quickPriority}
-                    items={PRIORITY_LABELS}
-                    onValueChange={(val) => {
-                      if (val) setQuickPriority(val as "low" | "medium" | "high" | "urgent")
-                    }}
-                  >
-                    <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      <SelectGroup>
-                        <SelectItem value="urgent">Urgent</SelectItem>
-                        <SelectItem value="high">High</SelectItem>
-                        <SelectItem value="medium">Medium</SelectItem>
-                        <SelectItem value="low">Low</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {quickMode === "project" && (
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">
-                      Due date (optional)
-                    </label>
-                    <DatePicker
-                      value={quickDueDate}
-                      onChange={setQuickDueDate}
-                      placeholder="Due date"
-                      allowClear
-                      className="h-9 text-xs"
-                    />
-                  </div>
                 )}
-              </div>
+
+                <Controller
+                  control={quickForm.control}
+                  name="title"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="quick-task-title">Title</FieldLabel>
+                      <Input
+                        {...field}
+                        id="quick-task-title"
+                        autoFocus
+                        aria-invalid={fieldState.invalid}
+                        placeholder={
+                          !isAuthenticated
+                            ? "Sign in with GitHub to save tasks — type to preview..."
+                            : watchedQuickMode === "project"
+                              ? "e.g. Implement webhook signature check"
+                              : "Add a daily goal task for today..."
+                        }
+                        className="h-9 rounded-xl"
+                      />
+                      <FieldError errors={[fieldState.error]} />
+                    </Field>
+                  )}
+                />
+
+                {watchedQuickMode === "project" && (
+                  <Controller
+                    control={quickForm.control}
+                    name="description"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="quick-task-description">
+                          Description (optional)
+                        </FieldLabel>
+                        <Input
+                          {...field}
+                          id="quick-task-description"
+                          aria-invalid={fieldState.invalid}
+                          placeholder="Notes or commit hints"
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Controller
+                    control={quickForm.control}
+                    name="priority"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="quick-task-priority">Priority</FieldLabel>
+                        <Select
+                          value={field.value}
+                          items={PRIORITY_LABELS}
+                          onValueChange={(val) => {
+                            if (val) {
+                              field.onChange(val as "low" | "medium" | "high" | "urgent")
+                            }
+                          }}
+                        >
+                          <SelectTrigger
+                            id="quick-task-priority"
+                            aria-invalid={fieldState.invalid}
+                            className="w-full rounded-xl data-[size=default]:h-9"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              <SelectItem value="urgent">Urgent</SelectItem>
+                              <SelectItem value="high">High</SelectItem>
+                              <SelectItem value="medium">Medium</SelectItem>
+                              <SelectItem value="low">Low</SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+
+                  {watchedQuickMode === "project" && (
+                    <Controller
+                      control={quickForm.control}
+                      name="due_date"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="quick-task-due-date">
+                            Due date (optional)
+                          </FieldLabel>
+                          <DatePicker
+                            id="quick-task-due-date"
+                            value={field.value}
+                            onChange={field.onChange}
+                            placeholder="Due date"
+                            allowClear
+                            ariaInvalid={fieldState.invalid}
+                            className="h-9 text-xs"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  )}
+                </div>
+              </FieldGroup>
+
+              {quickForm.formState.errors.root && (
+                <FieldError errors={[quickForm.formState.errors.root]} />
+              )}
 
               <DialogFooter className="pt-2">
                 <Button
@@ -582,10 +677,14 @@ export function WorkspaceDashboard() {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={quickSubmitting} className="rounded-xl">
-                  {quickSubmitting
+                <Button
+                  type="submit"
+                  disabled={quickForm.formState.isSubmitting}
+                  className="rounded-xl"
+                >
+                  {quickForm.formState.isSubmitting
                     ? "Saving..."
-                    : quickMode === "project"
+                    : watchedQuickMode === "project"
                       ? "Create Project Task"
                       : "Save Daily Task"}
                 </Button>

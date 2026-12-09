@@ -2,7 +2,9 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Controller, useForm } from "react-hook-form"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import {
@@ -22,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import { Progress } from "@workspace/ui/components/progress"
 import {
@@ -35,18 +38,24 @@ import {
 
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+import { projectFormSchema, type ProjectFormValues } from "@/lib/schemas"
 
 export default function ProjectsPage() {
   const queryClient = useQueryClient()
-  const [name, setName] = React.useState("")
-  const [keyPrefix, setKeyPrefix] = React.useState("")
-  const [description, setDescription] = React.useState("")
-  const [selectedRepoId, setSelectedRepoId] = React.useState<string>("none")
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
-  const [creating, setCreating] = React.useState(false)
   const [syncMessage, setSyncMessage] = React.useState<string | null>(null)
   const [syncingId, setSyncingId] = React.useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null)
+
+  const form = useForm<ProjectFormValues>({
+    resolver: zodResolver(projectFormSchema),
+    defaultValues: {
+      name: "",
+      key_prefix: "",
+      description: "",
+      selected_repo_id: "none",
+    },
+  })
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -87,49 +96,44 @@ export default function ProjectsPage() {
     return map
   }, [availableReposQuery.data])
 
-  async function handleCreateProject(event: React.FormEvent) {
-    event.preventDefault()
-    if (!name.trim() || !keyPrefix.trim()) return
-    setCreating(true)
-    try {
-      const { data: created, error } = await apiClient.POST("/api/v1/projects", {
-        body: {
-          name: name.trim(),
-          key_prefix: keyPrefix.trim().toUpperCase(),
-          description: description.trim() || null,
-          accent_color: "#84cc16",
-          status: "active",
-          is_public: false,
-        },
+  async function handleCreateProject(values: ProjectFormValues) {
+    const { data: created, error } = await apiClient.POST("/api/v1/projects", {
+      body: {
+        name: values.name.trim(),
+        key_prefix: values.key_prefix.trim().toUpperCase(),
+        description: values.description.trim() || null,
+        accent_color: "#84cc16",
+        status: "active",
+        is_public: false,
+      },
+    })
+    if (error || !created) {
+      form.setError("root", {
+        message: "Could not create project. Make sure the key prefix is unique.",
       })
-      if (error || !created) return
-
-      if (selectedRepoId !== "none") {
-        const chosenRepo = (availableReposQuery.data ?? []).find(
-          (repo) => String(repo.github_repo_id) === selectedRepoId
-        )
-        if (chosenRepo) {
-          await apiClient.POST("/api/v1/projects/{project_id}/repos", {
-            params: { path: { project_id: created.id } },
-            body: {
-              github_repo_id: chosenRepo.github_repo_id,
-              full_name: chosenRepo.full_name,
-              default_branch: chosenRepo.default_branch,
-            },
-          })
-        }
-      }
-
-      setName("")
-      setKeyPrefix("")
-      setDescription("")
-      setSelectedRepoId("none")
-      setCreateDialogOpen(false)
-      await queryClient.invalidateQueries({ queryKey: ["projects"] })
-      await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
-    } finally {
-      setCreating(false)
+      return
     }
+
+    if (values.selected_repo_id !== "none") {
+      const chosenRepo = (availableReposQuery.data ?? []).find(
+        (repo) => String(repo.github_repo_id) === values.selected_repo_id
+      )
+      if (chosenRepo) {
+        await apiClient.POST("/api/v1/projects/{project_id}/repos", {
+          params: { path: { project_id: created.id } },
+          body: {
+            github_repo_id: chosenRepo.github_repo_id,
+            full_name: chosenRepo.full_name,
+            default_branch: chosenRepo.default_branch,
+          },
+        })
+      }
+    }
+
+    form.reset()
+    setCreateDialogOpen(false)
+    await queryClient.invalidateQueries({ queryKey: ["projects"] })
+    await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
   }
 
   async function handleSync(projectId: string) {
@@ -194,7 +198,13 @@ export default function ProjectsPage() {
 
         {isAuthenticated ? (
           <>
-            <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+            <Dialog
+              open={createDialogOpen}
+              onOpenChange={(open) => {
+                setCreateDialogOpen(open)
+                if (!open) form.reset()
+              }}
+            >
               <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                   <DialogTitle>New Project</DialogTitle>
@@ -203,97 +213,143 @@ export default function ProjectsPage() {
                   </DialogDescription>
                 </DialogHeader>
 
-                <form onSubmit={handleCreateProject} className="space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <label className="text-muted-foreground text-xs font-medium">
-                        Project name
-                      </label>
-                      <Input
-                        autoFocus
-                        placeholder="e.g. API v2"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className="h-9 rounded-xl"
-                        required
+                <form
+                  onSubmit={form.handleSubmit(handleCreateProject)}
+                  noValidate
+                  className="space-y-4"
+                >
+                  <FieldGroup className="gap-3">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <Controller
+                        control={form.control}
+                        name="name"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid} className="sm:col-span-2">
+                            <FieldLabel htmlFor="project-name">Project name</FieldLabel>
+                            <Input
+                              {...field}
+                              id="project-name"
+                              autoFocus
+                              aria-invalid={fieldState.invalid}
+                              placeholder="e.g. API v2"
+                              className="h-9 rounded-xl"
+                            />
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+
+                      <Controller
+                        control={form.control}
+                        name="key_prefix"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="project-key-prefix">Key prefix</FieldLabel>
+                            <Input
+                              {...field}
+                              id="project-key-prefix"
+                              maxLength={12}
+                              aria-invalid={fieldState.invalid}
+                              onChange={(e) => field.onChange(e.target.value.toUpperCase())}
+                              placeholder="e.g. API"
+                              className="h-9 rounded-xl font-mono"
+                            />
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <label className="text-muted-foreground text-xs font-medium">
-                        Key prefix
-                      </label>
-                      <Input
-                        placeholder="e.g. API"
-                        value={keyPrefix}
-                        maxLength={12}
-                        onChange={(e) => setKeyPrefix(e.target.value.toUpperCase())}
-                        className="h-9 rounded-xl font-mono"
-                        required
-                      />
-                    </div>
-                  </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">
-                      Description (optional)
-                    </label>
-                    <Input
-                      placeholder="Short description of this project"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      className="h-9 rounded-xl"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-muted-foreground text-xs font-medium">
-                        GitHub repository (optional)
-                      </label>
-                      {availableReposQuery.isError && (
-                        <a href="/api/v1/auth/github/login">
-                          <Button type="button" size="xs" variant="outline" className="rounded-full">
-                            Reconnect GitHub
-                          </Button>
-                        </a>
+                    <Controller
+                      control={form.control}
+                      name="description"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-description">
+                            Description (optional)
+                          </FieldLabel>
+                          <Input
+                            {...field}
+                            id="project-description"
+                            aria-invalid={fieldState.invalid}
+                            placeholder="Short description of this project"
+                            className="h-9 rounded-xl"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
                       )}
-                    </div>
-                    <Select
-                      value={selectedRepoId}
-                      items={repoSelectItems}
-                      onValueChange={(val) => {
-                        if (val) setSelectedRepoId(val)
-                      }}
-                    >
-                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="none">Link later (none)</SelectItem>
-                          {(availableReposQuery.data ?? []).map((repo) => (
-                            <SelectItem
-                              key={repo.github_repo_id}
-                              value={String(repo.github_repo_id)}
+                    />
+
+                    <Controller
+                      control={form.control}
+                      name="selected_repo_id"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <div className="flex items-center justify-between gap-2">
+                            <FieldLabel htmlFor="project-repo">
+                              GitHub repository (optional)
+                            </FieldLabel>
+                            {availableReposQuery.isError && (
+                              <a href="/api/v1/auth/github/login">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  className="rounded-full"
+                                >
+                                  Reconnect GitHub
+                                </Button>
+                              </a>
+                            )}
+                          </div>
+                          <Select
+                            value={field.value}
+                            items={repoSelectItems}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="project-repo"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
                             >
-                              {repo.full_name} ({repo.private ? "Private" : "Public"})
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    {availableReposQuery.isLoading && (
-                      <p className="text-muted-foreground text-[11px]">
-                        Loading your GitHub repositories...
-                      </p>
-                    )}
-                    {availableReposQuery.isError && (
-                      <p className="text-destructive text-[11px]">
-                        GitHub session expired or needs permission. Click &ldquo;Reconnect
-                        GitHub&rdquo; above to load repositories.
-                      </p>
-                    )}
-                  </div>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="none">Link later (none)</SelectItem>
+                                {(availableReposQuery.data ?? []).map((repo) => (
+                                  <SelectItem
+                                    key={repo.github_repo_id}
+                                    value={String(repo.github_repo_id)}
+                                  >
+                                    {repo.full_name} ({repo.private ? "Private" : "Public"})
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          {availableReposQuery.isLoading && (
+                            <p className="text-muted-foreground text-[11px]">
+                              Loading your GitHub repositories...
+                            </p>
+                          )}
+                          {availableReposQuery.isError && (
+                            <p className="text-destructive text-[11px]">
+                              GitHub session expired or needs permission. Click &ldquo;Reconnect
+                              GitHub&rdquo; above to load repositories.
+                            </p>
+                          )}
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  </FieldGroup>
+
+                  {form.formState.errors.root && (
+                    <FieldError errors={[form.formState.errors.root]} />
+                  )}
 
                   <DialogFooter className="pt-2">
                     <Button
@@ -304,8 +360,12 @@ export default function ProjectsPage() {
                     >
                       Cancel
                     </Button>
-                    <Button type="submit" disabled={creating} className="rounded-xl">
-                      {creating ? "Creating..." : "Create Project"}
+                    <Button
+                      type="submit"
+                      disabled={form.formState.isSubmitting}
+                      className="rounded-xl"
+                    >
+                      {form.formState.isSubmitting ? "Creating..." : "Create Project"}
                     </Button>
                   </DialogFooter>
                 </form>

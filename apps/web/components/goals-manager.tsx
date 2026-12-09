@@ -1,8 +1,10 @@
 "use client"
 
 import * as React from "react"
+import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { components } from "@workspace/api-client"
+import { Controller, useForm, useWatch } from "react-hook-form"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card } from "@workspace/ui/components/card"
@@ -14,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import {
   Select,
@@ -30,6 +33,7 @@ import { GoalsCanvas } from "@/components/goals-canvas"
 import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+import { goalFormSchema, type GoalFormValues } from "@/lib/schemas"
 
 type GoalTreeNode = components["schemas"]["GoalTreeNode"]
 type GoalHorizon = components["schemas"]["GoalCreate"]["horizon"]
@@ -102,18 +106,30 @@ function flattenAllGoals(nodes: GoalTreeNode[]): GoalTreeNode[] {
 export function GoalsManager() {
   const queryClient = useQueryClient()
   const [surface, setSurface] = React.useState<"canvas" | "roadmap">("canvas")
-  const [horizon, setHorizon] = React.useState<GoalHorizon>("yearly")
-  const [parentId, setParentId] = React.useState<string>("none")
-  const [title, setTitle] = React.useState("")
-  const [metricType, setMetricType] = React.useState<GoalMetricType>("rollup")
-  const [targetValue, setTargetValue] = React.useState("12")
-  const [priority, setPriority] = React.useState<PriorityLevel>("medium")
   const initialRange = React.useMemo(() => defaultPeriodForHorizon("yearly"), [])
-  const [periodStart, setPeriodStart] = React.useState(initialRange.start)
-  const [periodEnd, setPeriodEnd] = React.useState(initialRange.end)
   const [banner, setBanner] = React.useState<string | null>(null)
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
-  const [submitting, setSubmitting] = React.useState(false)
+
+  const getDefaultGoalValues = React.useCallback(
+    (): GoalFormValues => ({
+      title: "",
+      horizon: "yearly",
+      parent_id: "none",
+      metric_type: "rollup",
+      target_value: "12",
+      priority: "medium",
+      period_start: initialRange.start,
+      period_end: initialRange.end,
+    }),
+    [initialRange]
+  )
+
+  const form = useForm<GoalFormValues>({
+    resolver: zodResolver(goalFormSchema),
+    defaultValues: getDefaultGoalValues(),
+  })
+
+  const watchedMetricType = useWatch({ control: form.control, name: "metric_type" })
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -151,14 +167,16 @@ export function GoalsManager() {
   }, [treeNodes])
 
   function handleHorizonChange(next: GoalHorizon) {
-    setHorizon(next)
+    form.setValue("horizon", next, { shouldValidate: true })
     if (next === "yearly") {
-      setParentId("none")
+      form.setValue("parent_id", "none", { shouldValidate: true })
     }
     const range = defaultPeriodForHorizon(next)
-    setPeriodStart(range.start)
-    setPeriodEnd(range.end)
-    setMetricType(next === "daily" ? "boolean" : "rollup")
+    form.setValue("period_start", range.start, { shouldValidate: true })
+    form.setValue("period_end", range.end, { shouldValidate: true })
+    form.setValue("metric_type", next === "daily" ? "boolean" : "rollup", {
+      shouldValidate: true,
+    })
   }
 
   async function refreshGoals() {
@@ -169,33 +187,32 @@ export function GoalsManager() {
     ])
   }
 
-  async function handleCreateGoal(event: React.FormEvent) {
-    event.preventDefault()
-    if (!title.trim() || !isAuthenticated) return
-    setSubmitting(true)
-    try {
-      await apiClient.POST("/api/v1/goals", {
-        body: {
-          parent_id: parentId === "none" ? null : parentId,
-          horizon,
-          period_start: periodStart,
-          period_end: periodEnd,
-          title: title.trim(),
-          metric_type: metricType,
-          target_value: metricType === "numeric" ? Number(targetValue) || 1 : null,
-          current_value: 0,
-          status: "todo",
-          priority,
-          is_public: false,
-          sort_order: 0,
-        },
-      })
-      setTitle("")
-      setCreateDialogOpen(false)
-      await refreshGoals()
-    } finally {
-      setSubmitting(false)
+  async function handleCreateGoal(values: GoalFormValues) {
+    if (!isAuthenticated) return
+    const { error } = await apiClient.POST("/api/v1/goals", {
+      body: {
+        parent_id: values.parent_id === "none" ? null : values.parent_id,
+        horizon: values.horizon,
+        period_start: values.period_start,
+        period_end: values.period_end,
+        title: values.title.trim(),
+        metric_type: values.metric_type,
+        target_value:
+          values.metric_type === "numeric" ? Number(values.target_value) || 1 : null,
+        current_value: 0,
+        status: "todo",
+        priority: values.priority,
+        is_public: false,
+        sort_order: 0,
+      },
+    })
+    if (error) {
+      form.setError("root", { message: "Could not create goal. Please check your inputs." })
+      return
     }
+    form.reset(getDefaultGoalValues())
+    setCreateDialogOpen(false)
+    await refreshGoals()
   }
 
   async function handleToggleDone(goal: GoalTreeNode) {
@@ -314,7 +331,13 @@ export function GoalsManager() {
         )}
 
         {isAuthenticated && (
-          <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+          <Dialog
+            open={createDialogOpen}
+            onOpenChange={(open) => {
+              setCreateDialogOpen(open)
+              if (!open) form.reset(getDefaultGoalValues())
+            }}
+          >
             <DialogContent className="sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle>Add Goal</DialogTitle>
@@ -324,155 +347,235 @@ export function GoalsManager() {
                 </DialogDescription>
               </DialogHeader>
 
-              <form onSubmit={handleCreateGoal} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-muted-foreground text-xs font-medium">Goal title</label>
-                  <Input
-                    autoFocus
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Ship v1.0 public launch"
-                    className="h-9 rounded-xl"
-                    required
+              <form onSubmit={form.handleSubmit(handleCreateGoal)} noValidate className="space-y-4">
+                <FieldGroup className="gap-3">
+                  <Controller
+                    control={form.control}
+                    name="title"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="goal-title">Goal title</FieldLabel>
+                        <Input
+                          {...field}
+                          id="goal-title"
+                          autoFocus
+                          aria-invalid={fieldState.invalid}
+                          placeholder="e.g. Ship v1.0 public launch"
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
                   />
-                </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">Horizon</label>
-                    <Select
-                      value={horizon}
-                      items={HORIZON_ITEMS}
-                      onValueChange={(val) => {
-                        if (val) handleHorizonChange(val as GoalHorizon)
-                      }}
-                    >
-                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="yearly">Yearly</SelectItem>
-                          <SelectItem value="monthly">Monthly</SelectItem>
-                          <SelectItem value="weekly">Weekly</SelectItem>
-                          <SelectItem value="daily">Daily</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Controller
+                      control={form.control}
+                      name="horizon"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="goal-horizon">Horizon</FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={HORIZON_ITEMS}
+                            onValueChange={(val) => {
+                              if (val) handleHorizonChange(val as GoalHorizon)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="goal-horizon"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="yearly">Yearly</SelectItem>
+                                <SelectItem value="monthly">Monthly</SelectItem>
+                                <SelectItem value="weekly">Weekly</SelectItem>
+                                <SelectItem value="daily">Daily</SelectItem>
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+
+                    <Controller
+                      control={form.control}
+                      name="parent_id"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="goal-parent">Parent goal</FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={parentCandidates.items}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="goal-parent"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="none">No parent (Root)</SelectItem>
+                                {parentCandidates.list.map((goal) => (
+                                  <SelectItem key={goal.id} value={goal.id}>
+                                    [{goal.horizon.toUpperCase()}] {goal.title}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">
-                      Parent goal
-                    </label>
-                    <Select
-                      value={parentId}
-                      items={parentCandidates.items}
-                      onValueChange={(val) => {
-                        if (val) setParentId(val)
-                      }}
-                    >
-                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="none">No parent (Root)</SelectItem>
-                          {parentCandidates.list.map((goal) => (
-                            <SelectItem key={goal.id} value={goal.id}>
-                              [{goal.horizon.toUpperCase()}] {goal.title}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Controller
+                      control={form.control}
+                      name="metric_type"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="goal-metric">Tracking</FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={METRIC_ITEMS}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val as GoalMetricType)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="goal-metric"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="rollup">Rollup from children</SelectItem>
+                                <SelectItem value="boolean">Checkbox</SelectItem>
+                                <SelectItem value="numeric">Numeric target</SelectItem>
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">Tracking</label>
-                    <Select
-                      value={metricType}
-                      items={METRIC_ITEMS}
-                      onValueChange={(val) => {
-                        if (val) setMetricType(val as GoalMetricType)
-                      }}
-                    >
-                      <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="rollup">Rollup from children</SelectItem>
-                          <SelectItem value="boolean">Checkbox</SelectItem>
-                          <SelectItem value="numeric">Numeric target</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {metricType === "numeric" ? (
-                    <div className="space-y-1.5">
-                      <label className="text-muted-foreground text-xs font-medium">Target</label>
-                      <Input
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={targetValue}
-                        onChange={(e) => setTargetValue(e.target.value)}
-                        placeholder="Target"
-                        className="h-9 rounded-xl"
+                    {watchedMetricType === "numeric" ? (
+                      <Controller
+                        control={form.control}
+                        name="target_value"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="goal-target">Target</FieldLabel>
+                            <Input
+                              {...field}
+                              id="goal-target"
+                              type="number"
+                              min="1"
+                              step="1"
+                              aria-invalid={fieldState.invalid}
+                              placeholder="Target"
+                              className="h-9 rounded-xl"
+                            />
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
                       />
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <label className="text-muted-foreground text-xs font-medium">Priority</label>
-                      <Select
-                        value={priority}
-                        items={PRIORITY_ITEMS}
-                        onValueChange={(val) => {
-                          if (val) setPriority(val as PriorityLevel)
-                        }}
-                      >
-                        <SelectTrigger className="w-full rounded-xl data-[size=default]:h-9">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            <SelectItem value="low">Low</SelectItem>
-                            <SelectItem value="medium">Medium</SelectItem>
-                            <SelectItem value="high">High</SelectItem>
-                            <SelectItem value="urgent">Urgent</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </div>
+                    ) : (
+                      <Controller
+                        control={form.control}
+                        name="priority"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="goal-priority">Priority</FieldLabel>
+                            <Select
+                              value={field.value}
+                              items={PRIORITY_ITEMS}
+                              onValueChange={(val) => {
+                                if (val) field.onChange(val as PriorityLevel)
+                              }}
+                            >
+                              <SelectTrigger
+                                id="goal-priority"
+                                aria-invalid={fieldState.invalid}
+                                className="w-full rounded-xl data-[size=default]:h-9"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent alignItemWithTrigger={false}>
+                                <SelectGroup>
+                                  <SelectItem value="low">Low</SelectItem>
+                                  <SelectItem value="medium">Medium</SelectItem>
+                                  <SelectItem value="high">High</SelectItem>
+                                  <SelectItem value="urgent">Urgent</SelectItem>
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                    )}
+                  </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">
-                      Period start
-                    </label>
-                    <DatePicker
-                      value={periodStart}
-                      onChange={setPeriodStart}
-                      placeholder="Start"
-                      className="h-9 text-xs"
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Controller
+                      control={form.control}
+                      name="period_start"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="goal-period-start">Period start</FieldLabel>
+                          <DatePicker
+                            id="goal-period-start"
+                            value={field.value}
+                            onChange={field.onChange}
+                            placeholder="Start"
+                            ariaInvalid={fieldState.invalid}
+                            className="h-9 text-xs"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+
+                    <Controller
+                      control={form.control}
+                      name="period_end"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="goal-period-end">Period end</FieldLabel>
+                          <DatePicker
+                            id="goal-period-end"
+                            value={field.value}
+                            onChange={field.onChange}
+                            placeholder="End"
+                            ariaInvalid={fieldState.invalid}
+                            className="h-9 text-xs"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="text-muted-foreground text-xs font-medium">Period end</label>
-                    <DatePicker
-                      value={periodEnd}
-                      onChange={setPeriodEnd}
-                      placeholder="End"
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                </div>
+                </FieldGroup>
+
+                {form.formState.errors.root && (
+                  <FieldError errors={[form.formState.errors.root]} />
+                )}
 
                 <DialogFooter className="pt-2">
                   <Button
@@ -483,8 +586,12 @@ export function GoalsManager() {
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={submitting} className="rounded-xl">
-                    {submitting ? "Adding..." : "+ Add Goal"}
+                  <Button
+                    type="submit"
+                    disabled={form.formState.isSubmitting}
+                    className="rounded-xl"
+                  >
+                    {form.formState.isSubmitting ? "Adding..." : "+ Add Goal"}
                   </Button>
                 </DialogFooter>
               </form>

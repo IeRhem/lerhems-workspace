@@ -28,16 +28,20 @@ function formatIsoDate(date: Date): string {
 }
 
 export function DatePicker({
+  id,
   value,
   onChange,
   placeholder = "Pick a date",
   allowClear = false,
+  ariaInvalid = false,
   className,
 }: {
+  id?: string
   value: string
   onChange: (nextValue: string) => void
   placeholder?: string
   allowClear?: boolean
+  ariaInvalid?: boolean
   className?: string
 }) {
   const [open, setOpen] = React.useState(false)
@@ -57,8 +61,10 @@ export function DatePicker({
       <PopoverTrigger
         render={
           <Button
+            id={id}
             type="button"
             variant="outline"
+            aria-invalid={ariaInvalid || undefined}
             className={cn(
               "h-8 w-full justify-start gap-2 rounded-xl px-2.5 text-left font-normal",
               !selectedDate && "text-muted-foreground",
