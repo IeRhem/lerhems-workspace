@@ -17,6 +17,7 @@ class CommitEventRead(BaseModel):
     files_changed: list[str]
     additions: int
     deletions: int
+    is_merge: bool = False
     committed_at: datetime
 
 

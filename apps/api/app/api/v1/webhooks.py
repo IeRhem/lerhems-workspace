@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import verify_github_signature
 from app.models.project import CommitEvent, Project, ProjectRepo
+from app.services.commit_import import import_commits_as_tasks, is_merge_commit
 from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -50,7 +51,10 @@ async def github_webhook(
 
     repo_stmt = (
         select(ProjectRepo)
-        .options(selectinload(ProjectRepo.project).selectinload(Project.user))
+        .options(
+            selectinload(ProjectRepo.project).selectinload(Project.user),
+            selectinload(ProjectRepo.project).selectinload(Project.repos),
+        )
         .where(
             (ProjectRepo.github_repo_id == github_repo_id)
             if github_repo_id
@@ -68,6 +72,8 @@ async def github_webhook(
     commits_ingested = 0
     tasks_auto_completed = 0
     suggestions_created = 0
+    tasks_imported = 0
+    milestones_created = 0
 
     for repo in linked_repos:
         for commit in payload.get("commits") or []:
@@ -108,11 +114,15 @@ async def github_webhook(
                 files_changed=files_changed,
                 additions=0,
                 deletions=0,
+                is_merge=is_merge_commit(str(commit.get("message") or "")),
                 committed_at=committed_at,
             )
             db.add(commit_event)
             await db.flush()
             commits_ingested += 1
+
+            if commit_event.is_merge:
+                continue
 
             auto_done, suggested = await process_commit_for_project(
                 db=db,
@@ -125,6 +135,9 @@ async def github_webhook(
             suggestions_created += suggested
 
         repo.last_synced_at = datetime.now(UTC)
+        import_result = await import_commits_as_tasks(db, repo.project)
+        tasks_imported += import_result.tasks_imported
+        milestones_created += import_result.milestones_created
 
     await db.commit()
     return {
@@ -132,4 +145,6 @@ async def github_webhook(
         "commits_ingested": commits_ingested,
         "tasks_auto_completed": tasks_auto_completed,
         "suggestions_created": suggestions_created,
+        "tasks_imported": tasks_imported,
+        "milestones_created": milestones_created,
     }

@@ -3,24 +3,26 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.security import decrypt_secret, encrypt_secret, get_current_user
-from app.models.project import CommitEvent, Project, ProjectRepo
+from app.models.project import CommitEvent, Project, ProjectMilestone, ProjectRepo
 from app.models.user import GitHubInstallation, User
 from app.schemas.commit import CommitEventRead, GitHubRepoOption
 from app.schemas.project import (
     ProjectCreate,
+    ProjectMilestoneRead,
     ProjectRead,
     ProjectRepoAttach,
     ProjectRepoRead,
     ProjectSyncResponse,
     ProjectUpdate,
 )
+from app.services.commit_import import import_commits_as_tasks, is_merge_commit
 from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
 from app.services.github_client import (
     get_commit_detail,
@@ -332,7 +334,8 @@ async def sync_project_commits(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectSyncResponse:
-    """Fetch recent GitHub commits for linked repos and match them against open tasks."""
+    """Fetch the full GitHub history of linked repos, match commits against open tasks,
+    then import remaining commits as done tasks and merge commits as milestones."""
     project = await _get_owned_project(project_id, current_user.id, db)
     if not project.repos:
         return ProjectSyncResponse(
@@ -363,6 +366,9 @@ async def sync_project_commits(
     suggestions_created = 0
     enriched_count = 0
     now = datetime.now(UTC)
+    # Only the newest commits per repo go through (paid) AI matching; older history
+    # still gets deterministic key matching and is imported as completed work.
+    ai_match_budget = 20
 
     for repo in project.repos:
         try:
@@ -407,7 +413,7 @@ async def sync_project_commits(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Could not reach GitHub API",
             ) from exc
-        for item in raw_commits:
+        for index, item in enumerate(raw_commits):
             exists_stmt = select(CommitEvent).where(
                 CommitEvent.project_repo_id == repo.id,
                 CommitEvent.sha == item["sha"],
@@ -439,17 +445,21 @@ async def sync_project_commits(
                 files_changed=files_changed,
                 additions=additions,
                 deletions=deletions,
+                is_merge=is_merge_commit(item["message"], int(item.get("parent_count") or 0)),
                 committed_at=item["committed_at"],
             )
             db.add(commit_event)
             await db.flush()
             commits_ingested += 1
 
+            if commit_event.is_merge:
+                continue
+
             auto_done, suggested = await process_commit_for_project(
                 db=db,
                 project=project,
                 commit_event=commit_event,
-                ai_provider=ai_provider,
+                ai_provider=ai_provider if index < ai_match_budget else None,
                 auto_approve_threshold=current_user.ai_auto_approve_threshold,
             )
             tasks_auto_completed += auto_done
@@ -457,22 +467,26 @@ async def sync_project_commits(
 
         repo.last_synced_at = now
 
+    import_result = await import_commits_as_tasks(db, project)
     await db.commit()
     return ProjectSyncResponse(
         project_id=project.id,
         commits_ingested=commits_ingested,
         tasks_auto_completed=tasks_auto_completed,
         suggestions_created=suggestions_created,
+        tasks_imported=import_result.tasks_imported,
+        milestones_created=import_result.milestones_created,
     )
 
 
 @router.get("/{project_id}/commits", response_model=list[CommitEventRead])
 async def list_project_commits(
     project_id: uuid.UUID,
+    limit: int = Query(default=1000, ge=1, le=5000),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CommitEventRead]:
-    """List recent GitHub commits across all repos attached to a project."""
+    """List all synced GitHub commits across the repos attached to a project (newest first)."""
     project = await _get_owned_project(project_id, current_user.id, db)
     repo_ids = [repo.id for repo in project.repos]
     if not repo_ids:
@@ -482,7 +496,40 @@ async def list_project_commits(
         select(CommitEvent)
         .where(CommitEvent.project_repo_id.in_(repo_ids))
         .order_by(CommitEvent.committed_at.desc())
-        .limit(50)
+        .limit(limit)
     )
     commits = (await db.execute(stmt)).scalars().all()
     return [CommitEventRead.model_validate(c) for c in commits]
+
+
+@router.get("/{project_id}/milestones", response_model=list[ProjectMilestoneRead])
+async def list_project_milestones(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ProjectMilestoneRead]:
+    """List project milestones (merges) newest first, with task completion counts."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    stmt = (
+        select(ProjectMilestone)
+        .options(selectinload(ProjectMilestone.commit_event), selectinload(ProjectMilestone.tasks))
+        .where(ProjectMilestone.project_id == project.id)
+        .order_by(ProjectMilestone.reached_at.desc(), ProjectMilestone.created_at.desc())
+    )
+    milestones = (await db.execute(stmt)).scalars().all()
+    return [
+        ProjectMilestoneRead(
+            id=m.id,
+            project_id=m.project_id,
+            title=m.title,
+            description=m.description,
+            source=m.source,
+            reached_at=m.reached_at,
+            created_at=m.created_at,
+            commit_sha=m.commit_event.sha if m.commit_event else None,
+            commit_url=m.commit_event.html_url if m.commit_event else None,
+            task_count=len(m.tasks),
+            completed_task_count=sum(1 for t in m.tasks if t.status == "done"),
+        )
+        for m in milestones
+    ]

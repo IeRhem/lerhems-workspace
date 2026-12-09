@@ -42,7 +42,11 @@ import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
   CancelIcon,
+  CheckIcon,
+  GitCommitIcon,
+  GitMergeIcon,
   LinkIcon,
+  MilestoneIcon,
   PlusIcon,
   RefreshIcon,
   TrashIcon,
@@ -54,6 +58,15 @@ import { projectTaskFormSchema, type ProjectTaskFormValues } from "@/lib/schemas
 type ProjectStatus = components["schemas"]["ProjectRead"]["status"]
 type TaskStatus = components["schemas"]["TaskRead"]["status"]
 type PriorityLevel = components["schemas"]["TaskRead"]["priority"]
+type TaskRead = components["schemas"]["TaskRead"]
+type MilestoneRead = components["schemas"]["ProjectMilestoneRead"]
+type ProjectTab = "tasks" | "milestones" | "commits"
+
+const PROJECT_TABS: readonly ProjectTab[] = ["tasks", "milestones", "commits"]
+
+function isProjectTab(value: unknown): value is ProjectTab {
+  return typeof value === "string" && (PROJECT_TABS as readonly string[]).includes(value)
+}
 
 const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   active: "Active",
@@ -78,7 +91,7 @@ const PRIORITY_LABELS: Record<PriorityLevel, string> = {
 
 export function ProjectDetailView({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = React.useState<"tasks" | "commits">("tasks")
+  const [activeTab, setActiveTab] = React.useState<ProjectTab>("tasks")
   const [statusFilter, setStatusFilter] = React.useState<"all" | TaskStatus>("all")
   const [showRepoPicker, setShowRepoPicker] = React.useState(false)
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false)
@@ -144,6 +157,18 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     },
   })
 
+  const milestonesQuery = useQuery({
+    queryKey: ["project-milestones", projectId],
+    enabled: isAuthenticated,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/projects/{project_id}/milestones", {
+        params: { path: { project_id: projectId } },
+      })
+      if (error) throw error
+      return data
+    },
+  })
+
   const goalsQuery = useQuery({
     queryKey: ["goals-list"],
     enabled: isAuthenticated,
@@ -169,6 +194,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
       queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["project-tasks", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["project-commits", projectId] }),
+      queryClient.invalidateQueries({ queryKey: ["project-milestones", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["projects"] }),
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
     ])
@@ -191,7 +217,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         default_branch: repo.default_branch,
       },
     })
-    setBanner(`Linked repository ${repo.full_name}. Click "Sync Commits" to ingest recent commits.`)
+    setBanner(`Linked repository ${repo.full_name}. Click "Sync Commits" to import its history.`)
     await refreshProjectData()
   }
 
@@ -216,7 +242,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
       }
       if (data) {
         setBanner(
-          `Synced ${data.commits_ingested} new commits · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`
+          `Synced ${data.commits_ingested} new commits · ${data.tasks_imported} done tasks imported · ${data.milestones_created} milestones from merges · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`
         )
         await refreshProjectData()
       }
@@ -272,6 +298,38 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const project = projectQuery.data
   const tasks = tasksQuery.data ?? []
   const commits = commitsQuery.data ?? []
+  const milestones = React.useMemo(() => milestonesQuery.data ?? [], [milestonesQuery.data])
+
+  const milestoneById = React.useMemo(
+    () => new Map(milestones.map((milestone) => [milestone.id, milestone])),
+    [milestones]
+  )
+
+  const milestoneByCommitSha = React.useMemo(() => {
+    const map = new Map<string, MilestoneRead>()
+    for (const milestone of milestones) {
+      if (milestone.commit_sha) map.set(milestone.commit_sha, milestone)
+    }
+    return map
+  }, [milestones])
+
+  const tasksByMilestone = new Map<string, TaskRead[]>()
+  const taskKeysByCommitId = new Map<string, string[]>()
+  for (const task of tasks) {
+    if (task.milestone_id) {
+      const bucket = tasksByMilestone.get(task.milestone_id) ?? []
+      bucket.push(task)
+      tasksByMilestone.set(task.milestone_id, bucket)
+    }
+    for (const link of task.commit_links) {
+      if (link.status === "dismissed") continue
+      const keys = taskKeysByCommitId.get(link.commit_event_id) ?? []
+      keys.push(task.task_key)
+      taskKeysByCommitId.set(link.commit_event_id, keys)
+    }
+  }
+
+  const unreleasedDoneTasks = tasks.filter((t) => t.status === "done" && !t.milestone_id)
   const attachedRepoIds = new Set((project?.repos ?? []).map((r) => r.github_repo_id))
 
   const filteredTasks = tasks.filter((t) =>
@@ -555,13 +613,16 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         <Tabs
           value={activeTab}
           onValueChange={(val) => {
-            if (val === "tasks" || val === "commits") setActiveTab(val)
+            if (isProjectTab(val)) setActiveTab(val)
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <TabsList className="rounded-full">
               <TabsTrigger value="tasks" className="rounded-full px-4">
                 Tasks ({tasks.length})
+              </TabsTrigger>
+              <TabsTrigger value="milestones" className="rounded-full px-4">
+                Milestones ({milestones.length})
               </TabsTrigger>
               <TabsTrigger value="commits" className="rounded-full px-4">
                 Commits ({commits.length})
@@ -814,6 +875,15 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                             {task.completion_source}
                           </Badge>
                         )}
+                        {task.milestone_id && milestoneById.has(task.milestone_id) && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/30 bg-amber-500/10 text-amber-400"
+                          >
+                            <MilestoneIcon className="size-3" />
+                            {milestoneById.get(task.milestone_id)?.title}
+                          </Badge>
+                        )}
                         {task.due_date && (
                           <span className="text-muted-foreground font-mono">
                             due {task.due_date}
@@ -902,6 +972,95 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             )}
           </TabsContent>
 
+          <TabsContent value="milestones" className="mt-4 space-y-3">
+            {milestones.length === 0 && unreleasedDoneTasks.length === 0 ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                No milestones yet. Every merge commit in a linked repository becomes a milestone
+                when you click &ldquo;Sync Commits&rdquo;.
+              </Card>
+            ) : (
+              <ol className="border-border relative ml-3 space-y-4 border-l pl-6">
+                {unreleasedDoneTasks.length > 0 && (
+                  <li className="relative">
+                    <span className="bg-background border-border text-muted-foreground absolute top-4 -left-[37px] flex size-6 items-center justify-center rounded-full border">
+                      <GitCommitIcon className="size-3.5" />
+                    </span>
+                    <Card className="gap-3 rounded-2xl p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold">Since last merge</p>
+                          <p className="text-muted-foreground text-xs">
+                            Completed work not yet part of a merge milestone
+                          </p>
+                        </div>
+                        <Badge variant="secondary" className="font-mono">
+                          {unreleasedDoneTasks.length} done
+                        </Badge>
+                      </div>
+                      <MilestoneTaskList tasks={unreleasedDoneTasks} />
+                    </Card>
+                  </li>
+                )}
+                {milestones.map((milestone) => {
+                  const milestoneTasks = tasksByMilestone.get(milestone.id) ?? []
+                  const percent =
+                    milestone.task_count > 0
+                      ? Math.round((milestone.completed_task_count / milestone.task_count) * 100)
+                      : 100
+                  return (
+                    <li key={milestone.id} className="relative">
+                      <span className="absolute top-4 -left-[37px] flex size-6 items-center justify-center rounded-full border border-amber-500/40 bg-amber-500/15 text-amber-400">
+                        <MilestoneIcon className="size-3.5" />
+                      </span>
+                      <Card className="gap-3 rounded-2xl p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-sm font-semibold">{milestone.title}</p>
+                            <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-[11px]">
+                              {milestone.reached_at && (
+                                <span className="font-mono">
+                                  {new Date(milestone.reached_at).toLocaleDateString()}
+                                </span>
+                              )}
+                              {milestone.commit_sha && milestone.commit_url && (
+                                <a
+                                  href={milestone.commit_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-primary inline-flex items-center gap-1 font-mono hover:underline"
+                                >
+                                  <GitMergeIcon className="size-3" />
+                                  {milestone.commit_sha.slice(0, 7)}
+                                </a>
+                              )}
+                              {milestone.description && milestone.description !== milestone.title && (
+                                <span className="truncate">{milestone.description}</span>
+                              )}
+                            </div>
+                          </div>
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/30 bg-amber-500/10 font-mono text-amber-400"
+                          >
+                            {milestone.completed_task_count}/{milestone.task_count} tasks
+                          </Badge>
+                        </div>
+                        <Progress value={percent} />
+                        {milestoneTasks.length > 0 ? (
+                          <MilestoneTaskList tasks={milestoneTasks} />
+                        ) : (
+                          <p className="text-muted-foreground text-xs">
+                            No tasks recorded before this merge.
+                          </p>
+                        )}
+                      </Card>
+                    </li>
+                  )
+                })}
+              </ol>
+            )}
+          </TabsContent>
+
           <TabsContent value="commits" className="mt-4 space-y-2.5">
             {commits.length === 0 ? (
               <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
@@ -909,8 +1068,18 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 Commits&rdquo;.
               </Card>
             ) : (
-              commits.map((commit) => (
-                <Card key={commit.id} className="gap-2 rounded-2xl p-4">
+              commits.map((commit) => {
+                const milestone = commit.is_merge ? milestoneByCommitSha.get(commit.sha) : undefined
+                const linkedKeys = taskKeysByCommitId.get(commit.id) ?? []
+                return (
+                <Card
+                  key={commit.id}
+                  className={
+                    commit.is_merge
+                      ? "gap-2 rounded-2xl border-amber-500/30 bg-amber-500/5 p-4"
+                      : "gap-2 rounded-2xl p-4"
+                  }
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
                       <Badge
@@ -920,6 +1089,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       >
                         {commit.sha.slice(0, 7)}
                       </Badge>
+                      {commit.is_merge ? (
+                        <GitMergeIcon className="size-3.5 text-amber-400" />
+                      ) : (
+                        <GitCommitIcon className="text-muted-foreground size-3.5" />
+                      )}
                       <span className="font-medium">{commit.author_name}</span>
                       {commit.branch && (
                         <Badge variant="outline" className="font-mono text-[11px]">
@@ -938,6 +1112,29 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
 
                   <p className="text-sm font-medium">{commit.message.split("\n")[0]}</p>
 
+                  {(milestone || linkedKeys.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {milestone && (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500/30 bg-amber-500/10 text-amber-400"
+                        >
+                          <MilestoneIcon className="size-3" />
+                          Milestone: {milestone.title}
+                        </Badge>
+                      )}
+                      {linkedKeys.map((key) => (
+                        <Badge
+                          key={key}
+                          variant="outline"
+                          className="border-emerald-500/30 bg-emerald-500/10 font-mono text-emerald-400"
+                        >
+                          {key}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+
                   {commit.files_changed.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {commit.files_changed.slice(0, 6).map((file) => (
@@ -953,11 +1150,28 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     </div>
                   )}
                 </Card>
-              ))
+                )
+              })
             )}
           </TabsContent>
         </Tabs>
       </div>
     </WorkspaceShell>
+  )
+}
+
+function MilestoneTaskList({ tasks }: { tasks: TaskRead[] }) {
+  return (
+    <ul className="space-y-1.5">
+      {tasks.map((task) => (
+        <li key={task.id} className="flex min-w-0 items-center gap-2 text-xs">
+          <Badge variant="secondary" className="shrink-0 font-mono text-[10px] font-semibold">
+            {task.task_key}
+          </Badge>
+          {task.status === "done" && <CheckIcon className="size-3.5 shrink-0 text-emerald-400" />}
+          <span className="truncate">{task.title}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

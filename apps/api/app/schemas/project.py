@@ -64,3 +64,19 @@ class ProjectSyncResponse(BaseModel):
     commits_ingested: int
     tasks_auto_completed: int
     suggestions_created: int
+    tasks_imported: int = 0
+    milestones_created: int = 0
+
+
+class ProjectMilestoneRead(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    title: str
+    description: str | None = None
+    source: str
+    reached_at: datetime | None = None
+    created_at: datetime
+    commit_sha: str | None = None
+    commit_url: str | None = None
+    task_count: int = 0
+    completed_task_count: int = 0

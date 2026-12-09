@@ -251,7 +251,8 @@ export interface paths {
         put?: never;
         /**
          * Sync Project Commits
-         * @description Fetch recent GitHub commits for linked repos and match them against open tasks.
+         * @description Fetch the full GitHub history of linked repos, match commits against open tasks,
+         *     then import remaining commits as done tasks and merge commits as milestones.
          */
         post: operations["sync_project_commits_api_v1_projects__project_id__sync_post"];
         delete?: never;
@@ -269,9 +270,29 @@ export interface paths {
         };
         /**
          * List Project Commits
-         * @description List recent GitHub commits across all repos attached to a project.
+         * @description List all synced GitHub commits across the repos attached to a project (newest first).
          */
         get: operations["list_project_commits_api_v1_projects__project_id__commits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Milestones
+         * @description List project milestones (merges) newest first, with task completion counts.
+         */
+        get: operations["list_project_milestones_api_v1_projects__project_id__milestones_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -597,6 +618,11 @@ export interface components {
             /** Deletions */
             deletions: number;
             /**
+             * Is Merge
+             * @default false
+             */
+            is_merge: boolean;
+            /**
              * Committed At
              * Format: date-time
              */
@@ -625,6 +651,11 @@ export interface components {
             additions: number;
             /** Deletions */
             deletions: number;
+            /**
+             * Is Merge
+             * @default false
+             */
+            is_merge: boolean;
             /**
              * Committed At
              * Format: date-time
@@ -1002,6 +1033,46 @@ export interface components {
              */
             is_public: boolean;
         };
+        /** ProjectMilestoneRead */
+        ProjectMilestoneRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Source */
+            source: string;
+            /** Reached At */
+            reached_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Commit Sha */
+            commit_sha?: string | null;
+            /** Commit Url */
+            commit_url?: string | null;
+            /**
+             * Task Count
+             * @default 0
+             */
+            task_count: number;
+            /**
+             * Completed Task Count
+             * @default 0
+             */
+            completed_task_count: number;
+        };
         /** ProjectRead */
         ProjectRead: {
             /**
@@ -1103,6 +1174,16 @@ export interface components {
             tasks_auto_completed: number;
             /** Suggestions Created */
             suggestions_created: number;
+            /**
+             * Tasks Imported
+             * @default 0
+             */
+            tasks_imported: number;
+            /**
+             * Milestones Created
+             * @default 0
+             */
+            milestones_created: number;
         };
         /** ProjectUpdate */
         ProjectUpdate: {
@@ -1219,7 +1300,7 @@ export interface components {
              */
             priority: "low" | "medium" | "high" | "urgent";
             /** Completion Source */
-            completion_source?: ("manual" | "commit_rule" | "commit_ai") | null;
+            completion_source?: ("manual" | "commit_rule" | "commit_ai" | "commit_import") | null;
             /** Completed At */
             completed_at?: string | null;
         };
@@ -1244,7 +1325,7 @@ export interface components {
              * Match Type
              * @enum {string}
              */
-            match_type: "explicit_id" | "pr_merge" | "ai_suggested";
+            match_type: "explicit_id" | "pr_merge" | "ai_suggested" | "commit_import";
             /** Confidence */
             confidence: number;
             /**
@@ -1327,7 +1408,9 @@ export interface components {
             /** Linked Goal Id */
             linked_goal_id?: string | null;
             /** Completion Source */
-            completion_source?: ("manual" | "commit_rule" | "commit_ai") | null;
+            completion_source?: ("manual" | "commit_rule" | "commit_ai" | "commit_import") | null;
+            /** Milestone Id */
+            milestone_id?: string | null;
             /** Canvas X */
             canvas_x?: number | null;
             /** Canvas Y */
@@ -1904,7 +1987,9 @@ export interface operations {
     };
     list_project_commits_api_v1_projects__project_id__commits_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1920,6 +2005,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommitEventRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_milestones_api_v1_projects__project_id__milestones_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMilestoneRead"][];
                 };
             };
             /** @description Validation Error */

@@ -6,8 +6,11 @@ import {
   Cancel01Icon,
   DashboardSquare01Icon,
   Delete02Icon,
+  Flag02Icon,
   Folder01Icon,
   GitBranchIcon as GitBranchHugeIcon,
+  GitCommitIcon as GitCommitHugeIcon,
+  GitMergeIcon as GitMergeHugeIcon,
   HierarchyCircle01Icon,
   Link01Icon,
   Notification01Icon,
@@ -188,6 +191,39 @@ export function CheckIcon({ className = "size-3.5" }: { className?: string }) {
     <HugeiconsIcon
       icon={Tick02Icon}
       strokeWidth={2.2}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function MilestoneIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Flag02Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function GitMergeIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={GitMergeHugeIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function GitCommitIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={GitCommitHugeIcon}
+      strokeWidth={1.8}
       className={className}
       aria-hidden="true"
     />

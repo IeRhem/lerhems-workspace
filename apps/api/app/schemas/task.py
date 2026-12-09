@@ -49,6 +49,7 @@ class CommitEventSummary(BaseModel):
     files_changed: list[str]
     additions: int
     deletions: int
+    is_merge: bool = False
     committed_at: datetime
 
 
@@ -82,6 +83,7 @@ class TaskRead(BaseModel):
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
     completion_source: CompletionSource | None = None
+    milestone_id: uuid.UUID | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
     completed_at: datetime | None = None

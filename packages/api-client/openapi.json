@@ -537,7 +537,7 @@
           "projects"
         ],
         "summary": "Sync Project Commits",
-        "description": "Fetch recent GitHub commits for linked repos and match them against open tasks.",
+        "description": "Fetch the full GitHub history of linked repos, match commits against open tasks,\nthen import remaining commits as done tasks and merge commits as milestones.",
         "operationId": "sync_project_commits_api_v1_projects__project_id__sync_post",
         "parameters": [
           {
@@ -581,8 +581,68 @@
           "projects"
         ],
         "summary": "List Project Commits",
-        "description": "List recent GitHub commits across all repos attached to a project.",
+        "description": "List all synced GitHub commits across the repos attached to a project (newest first).",
         "operationId": "list_project_commits_api_v1_projects__project_id__commits_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 5000,
+              "minimum": 1,
+              "default": 1000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommitEventRead"
+                  },
+                  "title": "Response List Project Commits Api V1 Projects  Project Id  Commits Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/milestones": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Milestones",
+        "description": "List project milestones (merges) newest first, with task completion counts.",
+        "operationId": "list_project_milestones_api_v1_projects__project_id__milestones_get",
         "parameters": [
           {
             "name": "project_id",
@@ -603,9 +663,9 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/CommitEventRead"
+                    "$ref": "#/components/schemas/ProjectMilestoneRead"
                   },
-                  "title": "Response List Project Commits Api V1 Projects  Project Id  Commits Get"
+                  "title": "Response List Project Milestones Api V1 Projects  Project Id  Milestones Get"
                 }
               }
             }
@@ -1425,6 +1485,11 @@
             "type": "integer",
             "title": "Deletions"
           },
+          "is_merge": {
+            "type": "boolean",
+            "title": "Is Merge",
+            "default": false
+          },
           "committed_at": {
             "type": "string",
             "format": "date-time",
@@ -1494,6 +1559,11 @@
           "deletions": {
             "type": "integer",
             "title": "Deletions"
+          },
+          "is_merge": {
+            "type": "boolean",
+            "title": "Is Merge",
+            "default": false
           },
           "committed_at": {
             "type": "string",
@@ -2454,6 +2524,97 @@
         ],
         "title": "ProjectCreate"
       },
+      "ProjectMilestoneRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "reached_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reached At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "commit_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Sha"
+          },
+          "commit_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Url"
+          },
+          "task_count": {
+            "type": "integer",
+            "title": "Task Count",
+            "default": 0
+          },
+          "completed_task_count": {
+            "type": "integer",
+            "title": "Completed Task Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "source",
+          "created_at"
+        ],
+        "title": "ProjectMilestoneRead"
+      },
       "ProjectRead": {
         "properties": {
           "id": {
@@ -2648,6 +2809,16 @@
           "suggestions_created": {
             "type": "integer",
             "title": "Suggestions Created"
+          },
+          "tasks_imported": {
+            "type": "integer",
+            "title": "Tasks Imported",
+            "default": 0
+          },
+          "milestones_created": {
+            "type": "integer",
+            "title": "Milestones Created",
+            "default": 0
           }
         },
         "type": "object",
@@ -2958,7 +3129,8 @@
                 "enum": [
                   "manual",
                   "commit_rule",
-                  "commit_ai"
+                  "commit_ai",
+                  "commit_import"
                 ]
               },
               {
@@ -3011,7 +3183,8 @@
             "enum": [
               "explicit_id",
               "pr_merge",
-              "ai_suggested"
+              "ai_suggested",
+              "commit_import"
             ],
             "title": "Match Type"
           },
@@ -3282,7 +3455,8 @@
                 "enum": [
                   "manual",
                   "commit_rule",
-                  "commit_ai"
+                  "commit_ai",
+                  "commit_import"
                 ]
               },
               {
@@ -3290,6 +3464,18 @@
               }
             ],
             "title": "Completion Source"
+          },
+          "milestone_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Id"
           },
           "canvas_x": {
             "anyOf": [

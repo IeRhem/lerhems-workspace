@@ -55,6 +55,9 @@ class Project(Base):
     tasks: Mapped[list["ProjectTask"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    milestones: Mapped[list["ProjectMilestone"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class ProjectRepo(Base):
@@ -101,6 +104,9 @@ class ProjectTask(Base):
         Uuid, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True
     )
     completion_source: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    milestone_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("project_milestones.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     canvas_x: Mapped[float | None] = mapped_column(Float, nullable=True)
     canvas_y: Mapped[float | None] = mapped_column(Float, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -109,6 +115,7 @@ class ProjectTask(Base):
     )
 
     project: Mapped[Project] = relationship(back_populates="tasks")
+    milestone: Mapped["ProjectMilestone | None"] = relationship(back_populates="tasks")
     commit_links: Mapped[list["TaskCommitLink"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )
@@ -134,6 +141,7 @@ class CommitEvent(Base):
     )
     additions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     deletions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_merge: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     committed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     project_repo: Mapped[ProjectRepo] = relationship(back_populates="commits")
@@ -166,3 +174,31 @@ class TaskCommitLink(Base):
 
     task: Mapped[ProjectTask] = relationship(back_populates="commit_links")
     commit_event: Mapped[CommitEvent] = relationship(back_populates="task_links")
+
+
+class ProjectMilestone(Base):
+    """Project milestone, typically reached when a branch or pull request is merged."""
+
+    __tablename__ = "project_milestones"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    commit_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("commit_events.id", ondelete="SET NULL"),
+        unique=True,
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(24), default="merge", nullable=False)
+    reached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    project: Mapped[Project] = relationship(back_populates="milestones")
+    commit_event: Mapped[CommitEvent | None] = relationship()
+    tasks: Mapped[list[ProjectTask]] = relationship(back_populates="milestone")

@@ -208,9 +208,10 @@ async def list_repo_commits(
     access_token: str,
     full_name: str,
     branch: str | None = None,
-    per_page: int = 20,
+    per_page: int = 100,
+    max_pages: int = 10,
 ) -> list[dict[str, Any]]:
-    """Fetch recent commits for a repository, enriched with changed files when available."""
+    """Fetch the commit history of a branch (newest first), paginating up to ``max_pages``."""
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Accept": "application/vnd.github+json",
@@ -220,13 +221,23 @@ async def list_repo_commits(
         params["sha"] = branch
 
     async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.get(
-            f"{GITHUB_API_BASE}/repos/{full_name}/commits",
-            headers=headers,
-            params=params,
-        )
-        resp.raise_for_status()
-        raw_commits = list(resp.json())
+        raw_commits: list[dict[str, Any]] = []
+        for page in range(1, max(1, max_pages) + 1):
+            resp = await client.get(
+                f"{GITHUB_API_BASE}/repos/{full_name}/commits",
+                headers=headers,
+                params={**params, "page": page},
+            )
+            if resp.status_code == 409:
+                # Empty repository: GitHub returns 409 Conflict.
+                break
+            resp.raise_for_status()
+            page_items = resp.json()
+            if not isinstance(page_items, list):
+                break
+            raw_commits.extend(page_items)
+            if len(page_items) < per_page:
+                break
 
         normalized: list[dict[str, Any]] = []
         for item in raw_commits:
@@ -251,6 +262,7 @@ async def list_repo_commits(
                     "files_changed": [],
                     "additions": 0,
                     "deletions": 0,
+                    "parent_count": len(item.get("parents") or []),
                     "committed_at": committed_at,
                 }
             )
