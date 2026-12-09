@@ -123,3 +123,88 @@ async def test_available_repos_refreshes_expired_token_and_persists(
     assert stored_access == "ghu_fresh_token"
     assert stored_refresh == "ghr_rotated_refresh"
     assert refreshed_row.token_expires_at is not None
+
+
+@pytest.mark.asyncio
+async def test_list_user_repos_merges_sources_and_deduplicates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.github_client import list_user_repos
+
+    class FakeAsyncClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def get(
+            self,
+            url: str,
+            headers: dict[str, str] | None = None,
+            params: dict[str, object] | None = None,
+        ) -> httpx.Response:
+            req = httpx.Request("GET", url)
+            if url.endswith("/user/repos"):
+                return httpx.Response(
+                    200,
+                    request=req,
+                    json=[
+                        {
+                            "id": 1,
+                            "full_name": "me/app",
+                            "updated_at": "2026-12-08T10:00:00Z",
+                            "private": False,
+                        }
+                    ],
+                )
+            if url.endswith("/users/me/repos"):
+                return httpx.Response(
+                    200,
+                    request=req,
+                    json=[
+                        {
+                            "id": 1,
+                            "full_name": "me/app",
+                            "updated_at": "2026-12-08T10:00:00Z",
+                            "private": False,
+                        },
+                        {
+                            "id": 2,
+                            "full_name": "me/public-lib",
+                            "updated_at": "2026-12-09T10:00:00Z",
+                            "private": False,
+                        },
+                    ],
+                )
+            if url.endswith("/user/installations"):
+                return httpx.Response(200, request=req, json={"installations": [{"id": 77}]})
+            if url.endswith("/user/installations/77/repositories"):
+                return httpx.Response(
+                    200,
+                    request=req,
+                    json={
+                        "repositories": [
+                            {
+                                "id": 3,
+                                "full_name": "me/private-secret",
+                                "updated_at": "2026-12-10T10:00:00Z",
+                                "private": True,
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(404, request=req, json={})
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    repos = await list_user_repos("ghu_test", username="me", per_page=100)
+    assert [repo["full_name"] for repo in repos] == [
+        "me/private-secret",
+        "me/public-lib",
+        "me/app",
+    ]
+

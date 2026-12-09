@@ -14,7 +14,7 @@ import {
 } from "@workspace/ui/components/card"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { CheckIcon } from "@/components/icons"
+import { CheckIcon, TrashIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
 
 type GoalTreeNode = components["schemas"]["GoalTreeNode"]
@@ -187,6 +187,7 @@ export function GoalsRoadmapView({
                           variant="ghost"
                           onClick={() => onDeleteGoal(goal.id)}
                         >
+                          <TrashIcon />
                           Delete
                         </Button>
                       )}

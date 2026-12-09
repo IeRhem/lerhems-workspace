@@ -37,7 +37,7 @@ import {
   WeekCalendarWidget,
 } from "@/components/bento-widgets"
 import { DatePicker } from "@/components/date-picker"
-import { ArrowUpRightIcon, BellIcon } from "@/components/icons"
+import { ArrowRightIcon, ArrowUpRightIcon, BellIcon, PlusIcon } from "@/components/icons"
 import { NotchedCard } from "@/components/notched-card"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
@@ -417,7 +417,8 @@ export function WorkspaceDashboard() {
               onClick={() => setShowQuickTask((prev) => !prev)}
               className="rounded-full bg-white px-4 text-xs font-bold text-neutral-950 shadow-xs hover:bg-white/90"
             >
-              + New Task
+              <PlusIcon />
+              New Task
             </Button>
             {!isAuthenticated && (
               <Badge variant="outline" className="h-6 px-3 text-[11px]">
@@ -685,6 +686,7 @@ export function WorkspaceDashboard() {
                   disabled={quickForm.formState.isSubmitting}
                   className="rounded-xl"
                 >
+                  <PlusIcon />
                   {quickForm.formState.isSubmitting
                     ? "Saving..."
                     : watchedQuickMode === "project"
@@ -709,7 +711,8 @@ export function WorkspaceDashboard() {
                 <p className="text-sm font-semibold">Create your first project</p>
                 <Link href="/projects">
                   <Button size="lg" className="rounded-full">
-                    Go to Projects →
+                    Go to Projects
+                    <ArrowRightIcon />
                   </Button>
                 </Link>
               </Card>
@@ -806,8 +809,12 @@ export function WorkspaceDashboard() {
               <Badge variant="outline" className="h-7 px-4 text-xs font-semibold">
                 Active Projects <span className="ml-1 text-[#ff9c38]">{filteredProjects.length}</span>
               </Badge>
-              <Link href="/projects" className="text-muted-foreground text-xs hover:text-foreground">
-                Manage all →
+              <Link
+                href="/projects"
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+              >
+                Manage all
+                <ArrowRightIcon className="size-3.5" />
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -912,8 +919,12 @@ export function WorkspaceDashboard() {
               <Badge variant="outline" className="h-7 px-4 text-xs font-semibold">
                 Today&apos;s Tasks <span className="ml-1 text-[#ff9c38]">{filteredTasks.length}</span>
               </Badge>
-              <Link href="/goals" className="text-muted-foreground text-xs hover:text-foreground">
-                Open Goal Canvas →
+              <Link
+                href="/goals"
+                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+              >
+                Open Goal Canvas
+                <ArrowRightIcon className="size-3.5" />
               </Link>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">

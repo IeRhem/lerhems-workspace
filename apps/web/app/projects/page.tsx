@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import type { components } from "@workspace/api-client"
 import { Controller, useForm } from "react-hook-form"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
@@ -36,13 +37,29 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select"
 
+import {
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  GitBranchIcon,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+} from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { projectFormSchema, type ProjectFormValues } from "@/lib/schemas"
 
+function deriveKeyPrefix(fullName: string): string {
+  const shortName = fullName.split("/").pop() ?? fullName
+  const alphaNum = shortName.replace(/[^A-Za-z0-9]/g, "").toUpperCase()
+  if (alphaNum.length >= 2) return alphaNum.slice(0, 6)
+  return "REPO"
+}
+
 export default function ProjectsPage() {
   const queryClient = useQueryClient()
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
+  const [repoSearch, setRepoSearch] = React.useState("")
   const [syncMessage, setSyncMessage] = React.useState<string | null>(null)
   const [syncingId, setSyncingId] = React.useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null)
@@ -80,13 +97,41 @@ export default function ProjectsPage() {
 
   const availableReposQuery = useQuery({
     queryKey: ["github-available-repos"],
-    enabled: isAuthenticated && createDialogOpen,
+    enabled: isAuthenticated,
     queryFn: async () => {
       const { data, error } = await apiClient.GET("/api/v1/projects/github/available-repos")
       if (error) throw error
       return data
     },
   })
+
+  const linkedRepoIds = React.useMemo(
+    () =>
+      new Set(
+        (projectsQuery.data ?? []).flatMap((project) =>
+          project.repos.map((repo) => repo.github_repo_id)
+        )
+      ),
+    [projectsQuery.data]
+  )
+
+  const filteredRepos = React.useMemo(() => {
+    const query = repoSearch.trim().toLowerCase()
+    const list = availableReposQuery.data ?? []
+    if (!query) return list
+    return list.filter((repo) => repo.full_name.toLowerCase().includes(query))
+  }, [availableReposQuery.data, repoSearch])
+
+  function openCreateWithRepo(repo: components["schemas"]["GitHubRepoOption"]) {
+    const shortName = repo.full_name.split("/").pop() ?? repo.full_name
+    form.reset({
+      name: shortName,
+      key_prefix: deriveKeyPrefix(repo.full_name),
+      description: "",
+      selected_repo_id: String(repo.github_repo_id),
+    })
+    setCreateDialogOpen(true)
+  }
 
   const repoSelectItems = React.useMemo(() => {
     const map: Record<string, string> = { none: "Link later (none)" }
@@ -181,7 +226,8 @@ export default function ProjectsPage() {
           </div>
           {isAuthenticated ? (
             <Button size="lg" className="rounded-full" onClick={() => setCreateDialogOpen(true)}>
-              + New Project
+              <PlusIcon />
+              New Project
             </Button>
           ) : (
             <a href="/api/v1/auth/github/login">
@@ -369,6 +415,7 @@ export default function ProjectsPage() {
                       disabled={form.formState.isSubmitting}
                       className="rounded-xl"
                     >
+                      <PlusIcon />
                       {form.formState.isSubmitting ? "Creating..." : "Create Project"}
                     </Button>
                   </DialogFooter>
@@ -380,8 +427,8 @@ export default function ProjectsPage() {
               <Card className="rounded-2xl p-6">
                 <CardTitle>No projects yet</CardTitle>
                 <CardDescription className="mt-1">
-                  Click &ldquo;+ New Project&rdquo; to create your first project, link a GitHub
-                  repository, and add tasks.
+                  Create a project or import one from your GitHub repositories below to start
+                  tracking tasks and commits.
                 </CardDescription>
               </Card>
             ) : (
@@ -445,7 +492,8 @@ export default function ProjectsPage() {
                       <div className="flex items-center gap-1.5">
                         <Link href={`/projects/${project.id}`}>
                           <Button size="lg" className="rounded-full">
-                            Open →
+                            Open
+                            <ArrowRightIcon />
                           </Button>
                         </Link>
                         <Button
@@ -455,6 +503,7 @@ export default function ProjectsPage() {
                           disabled={syncingId === project.id}
                           onClick={() => handleSync(project.id)}
                         >
+                          <RefreshIcon />
                           {syncingId === project.id ? "Syncing..." : "Sync Commits"}
                         </Button>
                       </div>
@@ -482,6 +531,7 @@ export default function ProjectsPage() {
                           variant="ghost"
                           onClick={() => setConfirmDeleteId(project.id)}
                         >
+                          <TrashIcon />
                           Delete
                         </Button>
                       )}
@@ -490,6 +540,140 @@ export default function ProjectsPage() {
                 ))}
               </div>
             )}
+
+            {/* Loaded GitHub Repositories */}
+            <Card className="rounded-2xl py-4">
+              <CardHeader className="flex flex-wrap items-center justify-between gap-3 sm:flex-row">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <CardTitle>Your GitHub Repositories</CardTitle>
+                    {availableReposQuery.data && (
+                      <Badge variant="secondary" className="font-mono">
+                        {availableReposQuery.data.length} loaded
+                      </Badge>
+                    )}
+                  </div>
+                  <CardDescription>
+                    Repositories fetched from your connected GitHub account. Import one directly as
+                    a tracked project.
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    placeholder="Filter repositories..."
+                    value={repoSearch}
+                    onChange={(e) => setRepoSearch(e.target.value)}
+                    className="h-8 w-56 rounded-xl"
+                  />
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    className="rounded-full"
+                    disabled={availableReposQuery.isFetching}
+                    onClick={() => availableReposQuery.refetch()}
+                  >
+                    <RefreshIcon />
+                    {availableReposQuery.isFetching ? "Refreshing..." : "Refresh"}
+                  </Button>
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-3">
+                {availableReposQuery.isLoading ? (
+                  <p className="text-muted-foreground text-xs">
+                    Fetching your GitHub repositories...
+                  </p>
+                ) : availableReposQuery.isError ? (
+                  <div className="border-destructive/30 bg-destructive/5 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+                    <p className="text-destructive text-xs">
+                      Could not load GitHub repositories — your GitHub token may have expired or
+                      need re-authorization.
+                    </p>
+                    <a href="/api/v1/auth/github/login">
+                      <Button type="button" size="lg" className="rounded-full">
+                        Reconnect GitHub
+                      </Button>
+                    </a>
+                  </div>
+                ) : filteredRepos.length === 0 ? (
+                  <p className="text-muted-foreground text-xs">
+                    {(availableReposQuery.data ?? []).length === 0
+                      ? "No GitHub repositories were returned for this account."
+                      : "No repositories match your filter."}
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+                      {filteredRepos.map((repo) => {
+                        const isLinked = linkedRepoIds.has(repo.github_repo_id)
+                        return (
+                          <div
+                            key={repo.github_repo_id}
+                            className="border-border bg-background flex items-center justify-between gap-2 rounded-xl border p-3"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate font-mono text-xs font-semibold">
+                                  {repo.full_name}
+                                </p>
+                                {repo.html_url && (
+                                  <a
+                                    href={repo.html_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    aria-label={`Open ${repo.full_name} on GitHub`}
+                                    className="text-muted-foreground hover:text-foreground shrink-0"
+                                  >
+                                    <ArrowUpRightIcon className="size-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                              <div className="text-muted-foreground flex items-center gap-2 text-[11px]">
+                                <span className="inline-flex items-center gap-1 font-mono">
+                                  <GitBranchIcon className="size-3.5" />
+                                  {repo.default_branch}
+                                </span>
+                                <Badge variant="outline" className="text-[10px]">
+                                  {repo.private ? "Private" : "Public"}
+                                </Badge>
+                              </div>
+                            </div>
+
+                            {isLinked ? (
+                              <Badge
+                                variant="outline"
+                                className="shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                              >
+                                Linked
+                              </Badge>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="lg"
+                                variant="outline"
+                                className="shrink-0 rounded-full"
+                                onClick={() => openCreateWithRepo(repo)}
+                              >
+                                <PlusIcon />
+                                Import
+                              </Button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                    {filteredRepos.length > 0 && filteredRepos.every((repo) => !repo.private) && (
+                      <p className="text-muted-foreground text-[11px]">
+                        Showing public repositories. Private repositories appear once your GitHub App
+                        installation grants access to them (or via OAuth{" "}
+                        <code className="font-mono">repo</code> scope).
+                      </p>
+                    )}
+                  </>
+                )}
+              </CardContent>
+            </Card>
           </>
         ) : (
           <Card className="rounded-2xl p-6">

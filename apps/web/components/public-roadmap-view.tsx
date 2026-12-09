@@ -9,6 +9,7 @@ import { Button } from "@workspace/ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Progress } from "@workspace/ui/components/progress"
 
+import { ArrowRightIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
 
 type PublicProjectRoadmap = components["schemas"]["PublicProjectRoadmap"]
@@ -81,7 +82,8 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
           </Link>
           <Link href="/">
             <Button size="lg" variant="outline" className="rounded-full">
-              Build Your Own Workspace →
+              Build Your Own Workspace
+              <ArrowRightIcon />
             </Button>
           </Link>
         </div>

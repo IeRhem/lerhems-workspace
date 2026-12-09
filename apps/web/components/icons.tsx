@@ -1,10 +1,18 @@
 import {
+  ArrowLeft02Icon,
+  ArrowRight02Icon,
   ArrowUpRight01Icon,
   Calendar03Icon,
+  Cancel01Icon,
   DashboardSquare01Icon,
+  Delete02Icon,
   Folder01Icon,
+  GitBranchIcon as GitBranchHugeIcon,
   HierarchyCircle01Icon,
+  Link01Icon,
   Notification01Icon,
+  PlusSignIcon,
+  RefreshIcon as RefreshHugeIcon,
   Settings01Icon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons"
@@ -15,6 +23,94 @@ export function ArrowUpRightIcon({ className = "size-4" }: { className?: string 
     <HugeiconsIcon
       icon={ArrowUpRight01Icon}
       strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function ArrowRightIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={ArrowRight02Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function ArrowLeftIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={ArrowLeft02Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function PlusIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={PlusSignIcon}
+      strokeWidth={2}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function CancelIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Cancel01Icon}
+      strokeWidth={2}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function RefreshIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={RefreshHugeIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function GitBranchIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={GitBranchHugeIcon}
+      strokeWidth={1.75}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function LinkIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Link01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function TrashIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Delete02Icon}
+      strokeWidth={1.75}
       className={className}
       aria-hidden="true"
     />

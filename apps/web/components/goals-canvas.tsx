@@ -24,6 +24,12 @@ import { Progress } from "@workspace/ui/components/progress"
 import { Switch } from "@workspace/ui/components/switch"
 import { cn } from "@workspace/ui/lib/utils"
 
+import {
+  ArrowUpRightIcon,
+  CancelIcon,
+  CheckIcon,
+  PlusIcon,
+} from "@/components/icons"
 import { apiClient } from "@/lib/api"
 
 type GoalTreeNode = components["schemas"]["GoalTreeNode"]
@@ -151,17 +157,25 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
                     : "border-white/15 bg-white/10 text-white hover:bg-white/20"
                 )}
               >
-                {goal.status === "done" ? "Done ✓" : "Mark Done"}
+                {goal.status === "done" ? (
+                  <>
+                    <CheckIcon />
+                    Done
+                  </>
+                ) : (
+                  "Mark Done"
+                )}
               </Button>
               {isAuthenticated && (
                 <Button
                   type="button"
-                  size="lg"
+                  size="icon-lg"
                   variant="ghost"
+                  aria-label="Delete goal"
                   onClick={() => onDeleteGoal(goal.id)}
                   className="text-neutral-400 hover:bg-white/10 hover:text-rose-400"
                 >
-                  ×
+                  <CancelIcon />
                 </Button>
               )}
             </div>
@@ -342,7 +356,8 @@ export function GoalsCanvas({
               className="h-7 bg-white px-3.5 text-xs font-bold text-neutral-950 shadow-xs"
               render={<Link href={`/p/${primaryRoot.public_slug}`} />}
             >
-              Share /p/{primaryRoot.public_slug} ↗
+              Share /p/{primaryRoot.public_slug}
+              <ArrowUpRightIcon className="size-3.5" />
             </Badge>
           )}
           {isAuthenticated && primaryRoot && (
@@ -402,7 +417,8 @@ export function GoalsCanvas({
             onClick={onFocusCreateForm}
             className="rounded-xl border-white/15 bg-white/5 text-white hover:bg-white/15"
           >
-            + Add Goal Node
+            <PlusIcon />
+            Add Goal Node
           </Button>
           <span className="hidden px-2 text-[11px] text-neutral-400 sm:inline">
             Drag nodes to organize · Scroll to zoom

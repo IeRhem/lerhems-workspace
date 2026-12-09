@@ -38,6 +38,15 @@ import { Switch } from "@workspace/ui/components/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
 import { DatePicker } from "@/components/date-picker"
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  CancelIcon,
+  LinkIcon,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+} from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { projectTaskFormSchema, type ProjectTaskFormValues } from "@/lib/schemas"
@@ -320,8 +329,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
       <WorkspaceShell>
         <Card className="rounded-2xl p-6">
           <CardTitle>Project not found</CardTitle>
-          <Link href="/projects" className="text-primary mt-2 inline-block text-xs hover:underline">
-            ← Return to Projects
+          <Link
+            href="/projects"
+            className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
+          >
+            <ArrowLeftIcon className="size-3.5" />
+            Return to Projects
           </Link>
         </Card>
       </WorkspaceShell>
@@ -349,7 +362,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     className="border-sky-500/30 bg-sky-500/10 text-sky-400"
                     render={<Link href={`/p/${project.public_slug}`} />}
                   >
-                    Public Roadmap /p/{project.public_slug} ↗
+                    Public Roadmap /p/{project.public_slug}
+                    <ArrowUpRightIcon className="size-3.5" />
                   </Badge>
                 )}
               </div>
@@ -394,10 +408,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 className="rounded-xl"
                 onClick={() => setShowRepoPicker(true)}
               >
+                <LinkIcon />
                 Link GitHub Repo ({project.repos.length})
               </Button>
 
               <Button size="lg" className="rounded-xl" disabled={syncing} onClick={handleSyncCommits}>
+                <RefreshIcon />
                 {syncing ? "Syncing..." : "Sync Commits"}
               </Button>
             </div>
@@ -422,10 +438,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   <button
                     type="button"
                     onClick={() => handleUnlinkRepo(repo.id, repo.full_name)}
-                    className="text-muted-foreground hover:text-destructive ml-1"
+                    className="text-muted-foreground hover:text-destructive ml-1 inline-flex items-center"
                     title="Unlink repository"
+                    aria-label={`Unlink ${repo.full_name}`}
                   >
-                    ×
+                    <CancelIcon className="size-3" />
                   </button>
                 </Badge>
               ))}
@@ -575,7 +592,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   className="rounded-full"
                   onClick={() => setTaskDialogOpen(true)}
                 >
-                  + Add Task
+                  <PlusIcon />
+                  Add Task
                 </Button>
               </div>
             )}
@@ -759,7 +777,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     disabled={taskForm.formState.isSubmitting}
                     className="rounded-xl"
                   >
-                    {taskForm.formState.isSubmitting ? "Adding..." : "+ Add Task"}
+                    <PlusIcon />
+                    {taskForm.formState.isSubmitting ? "Adding..." : "Add Task"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -873,6 +892,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                         </SelectContent>
                       </Select>
                       <Button size="lg" variant="ghost" onClick={() => handleDeleteTask(task.id)}>
+                        <TrashIcon />
                         Delete
                       </Button>
                     </div>

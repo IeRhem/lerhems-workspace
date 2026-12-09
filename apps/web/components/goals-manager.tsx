@@ -31,6 +31,7 @@ import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 import { DatePicker } from "@/components/date-picker"
 import { GoalsCanvas } from "@/components/goals-canvas"
 import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
+import { PlusIcon, RefreshIcon } from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { goalFormSchema, type GoalFormValues } from "@/lib/schemas"
@@ -288,7 +289,8 @@ export function GoalsManager() {
                   className="rounded-full"
                   onClick={() => setCreateDialogOpen(true)}
                 >
-                  + Add Goal
+                  <PlusIcon />
+                  Add Goal
                 </Button>
                 <Button
                   size="lg"
@@ -296,6 +298,7 @@ export function GoalsManager() {
                   className="rounded-full"
                   onClick={handleRolloverYesterday}
                 >
+                  <RefreshIcon />
                   Roll Over Yesterday&apos;s Unfinished
                 </Button>
               </>
@@ -593,7 +596,8 @@ export function GoalsManager() {
                     disabled={form.formState.isSubmitting}
                     className="rounded-xl"
                   >
-                    {form.formState.isSubmitting ? "Adding..." : "+ Add Goal"}
+                    <PlusIcon />
+                    {form.formState.isSubmitting ? "Adding..." : "Add Goal"}
                   </Button>
                 </DialogFooter>
               </form>

@@ -18,6 +18,7 @@ import { Field, FieldError } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
 import { Separator } from "@workspace/ui/components/separator"
 
+import { PlusIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
 import { commandQuickCaptureSchema, type CommandQuickCaptureValues } from "@/lib/schemas"
 
@@ -210,6 +211,7 @@ export function CommandPalette({
                         size="lg"
                         disabled={quickForm.formState.isSubmitting}
                       >
+                        <PlusIcon />
                         {quickForm.formState.isSubmitting ? "Saving..." : "Add Daily"}
                       </Button>
                     </div>

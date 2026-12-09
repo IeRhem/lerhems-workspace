@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import type { components } from "@workspace/api-client"
 import { Badge } from "@workspace/ui/components/badge"
+import { Button } from "@workspace/ui/components/button"
 import {
   Card,
   CardAction,
@@ -16,7 +17,7 @@ import {
 import { Progress } from "@workspace/ui/components/progress"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { ArrowUpRightIcon, BellIcon } from "@/components/icons"
+import { ArrowUpRightIcon, BellIcon, PlusIcon } from "@/components/icons"
 import { NotchedCard } from "@/components/notched-card"
 
 type ProjectRead = components["schemas"]["ProjectRead"]
@@ -180,11 +181,14 @@ export function RoadmapGanttWidget({
         <CardTitle className="text-lg font-bold">Project Roadmap</CardTitle>
         <CardDescription>Live completion velocity across repos</CardDescription>
         <CardAction>
-          <Link
-            href="/projects"
-            className="bg-foreground text-background inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold transition-opacity hover:opacity-90"
-          >
-            + Add task
+          <Link href="/projects">
+            <Button
+              size="lg"
+              className="bg-foreground text-background hover:bg-foreground/90 rounded-full"
+            >
+              <PlusIcon />
+              Add task
+            </Button>
           </Link>
         </CardAction>
       </CardHeader>

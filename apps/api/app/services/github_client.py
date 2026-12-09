@@ -131,6 +131,14 @@ async def get_authenticated_user(access_token: str) -> dict[str, Any]:
     return user_data
 
 
+def _merge_repo_items(merged: dict[int, dict[str, Any]], items: Any) -> None:
+    if not isinstance(items, list):
+        return
+    for repo in items:
+        if isinstance(repo, dict) and "id" in repo:
+            merged.setdefault(int(repo["id"]), repo)
+
+
 async def list_user_repos(
     access_token: str,
     username: str | None = None,
@@ -141,21 +149,24 @@ async def list_user_repos(
         "Authorization": f"Bearer {access_token}",
         "Accept": "application/vnd.github+json",
     }
+    merged: dict[int, dict[str, Any]] = {}
     async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.get(
-            f"{GITHUB_API_BASE}/user/repos",
-            headers=headers,
-            params={
-                "affiliation": "owner,collaborator,organization_member",
-                "sort": "updated",
-                "per_page": per_page,
-            },
-        )
-        resp.raise_for_status()
-        merged: dict[int, dict[str, Any]] = {}
-        for repo in resp.json():
-            if isinstance(repo, dict) and "id" in repo:
-                merged[int(repo["id"])] = repo
+        for page in range(1, 4):
+            resp = await client.get(
+                f"{GITHUB_API_BASE}/user/repos",
+                headers=headers,
+                params={
+                    "affiliation": "owner,collaborator,organization_member",
+                    "sort": "updated",
+                    "per_page": per_page,
+                    "page": page,
+                },
+            )
+            resp.raise_for_status()
+            page_items = resp.json()
+            _merge_repo_items(merged, page_items)
+            if not isinstance(page_items, list) or len(page_items) < per_page:
+                break
 
         if username:
             public_resp = await client.get(
@@ -164,9 +175,27 @@ async def list_user_repos(
                 params={"sort": "updated", "per_page": per_page},
             )
             if public_resp.is_success:
-                for repo in public_resp.json():
-                    if isinstance(repo, dict) and "id" in repo and int(repo["id"]) not in merged:
-                        merged[int(repo["id"])] = repo
+                _merge_repo_items(merged, public_resp.json())
+
+        inst_resp = await client.get(
+            f"{GITHUB_API_BASE}/user/installations",
+            headers=headers,
+            params={"per_page": 20},
+        )
+        if inst_resp.is_success:
+            installations = inst_resp.json().get("installations")
+            if isinstance(installations, list):
+                for installation in installations[:5]:
+                    inst_id = installation.get("id") if isinstance(installation, dict) else None
+                    if not inst_id:
+                        continue
+                    inst_repos_resp = await client.get(
+                        f"{GITHUB_API_BASE}/user/installations/{inst_id}/repositories",
+                        headers=headers,
+                        params={"per_page": per_page},
+                    )
+                    if inst_repos_resp.is_success:
+                        _merge_repo_items(merged, inst_repos_resp.json().get("repositories"))
 
     return sorted(
         merged.values(),
