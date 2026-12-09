@@ -150,9 +150,10 @@ export function CommandPalette({
               <Button
                 key={route.href}
                 type="button"
+                size="lg"
                 variant="ghost"
                 onClick={() => navigate(route.href)}
-                className="h-8 w-full justify-between rounded-xl px-3"
+                className="w-full justify-between rounded-xl px-3"
               >
                 <span className="font-medium">{route.label}</span>
                 <span className="text-muted-foreground font-mono text-[11px]">{route.hint}</span>
@@ -169,9 +170,10 @@ export function CommandPalette({
                 <Button
                   key={project.id}
                   type="button"
+                  size="lg"
                   variant="ghost"
                   onClick={() => navigate(`/projects/${project.id}`)}
-                  className="h-8 w-full justify-between rounded-xl px-3"
+                  className="w-full justify-between rounded-xl px-3"
                 >
                   <span className="font-medium">{project.name}</span>
                   <Badge variant="secondary" className="font-mono">
@@ -205,7 +207,7 @@ export function CommandPalette({
                       />
                       <Button
                         type="submit"
-                        size="sm"
+                        size="lg"
                         disabled={quickForm.formState.isSubmitting}
                       >
                         {quickForm.formState.isSubmitting ? "Saving..." : "Add Daily"}

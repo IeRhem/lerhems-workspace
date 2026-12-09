@@ -112,7 +112,7 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
             <div className="flex items-center gap-1">
               <Button
                 type="button"
-                size="xs"
+                size="lg"
                 variant="outline"
                 disabled={!isAuthenticated || goal.current_value <= 0}
                 onClick={() => onNumericStep(goal, -1)}
@@ -122,7 +122,7 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
               </Button>
               <Button
                 type="button"
-                size="xs"
+                size="lg"
                 variant="outline"
                 disabled={!isAuthenticated}
                 onClick={() => onNumericStep(goal, 1)}
@@ -140,7 +140,7 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
             <div className="flex items-center gap-1">
               <Button
                 type="button"
-                size="xs"
+                size="lg"
                 variant={goal.status === "done" ? "secondary" : "outline"}
                 disabled={!isAuthenticated}
                 onClick={() => onToggleDone(goal)}
@@ -156,7 +156,7 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
               {isAuthenticated && (
                 <Button
                   type="button"
-                  size="xs"
+                  size="lg"
                   variant="ghost"
                   onClick={() => onDeleteGoal(goal.id)}
                   className="text-neutral-400 hover:bg-white/10 hover:text-rose-400"
@@ -389,7 +389,7 @@ export function GoalsCanvas({
         <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/15 bg-[#151518]/95 px-3 py-2 text-xs text-white shadow-xl backdrop-blur">
           <Button
             type="button"
-            size="sm"
+            size="lg"
             onClick={handleAutoLayout}
             className="rounded-xl bg-white px-3 font-semibold text-neutral-950 hover:bg-white/90"
           >
@@ -397,7 +397,7 @@ export function GoalsCanvas({
           </Button>
           <Button
             type="button"
-            size="sm"
+            size="lg"
             variant="outline"
             onClick={onFocusCreateForm}
             className="rounded-xl border-white/15 bg-white/5 text-white hover:bg-white/15"

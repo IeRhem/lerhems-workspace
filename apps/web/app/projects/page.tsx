@@ -180,12 +180,14 @@ export default function ProjectsPage() {
             </p>
           </div>
           {isAuthenticated ? (
-            <Button className="rounded-full" onClick={() => setCreateDialogOpen(true)}>
+            <Button size="lg" className="rounded-full" onClick={() => setCreateDialogOpen(true)}>
               + New Project
             </Button>
           ) : (
             <a href="/api/v1/auth/github/login">
-              <Button className="rounded-full">Login with GitHub to Manage Projects</Button>
+              <Button size="lg" className="rounded-full">
+                Login with GitHub to Manage Projects
+              </Button>
             </a>
           )}
         </div>
@@ -293,7 +295,7 @@ export default function ProjectsPage() {
                               <a href="/api/v1/auth/github/login">
                                 <Button
                                   type="button"
-                                  size="xs"
+                                  size="lg"
                                   variant="outline"
                                   className="rounded-full"
                                 >
@@ -354,6 +356,7 @@ export default function ProjectsPage() {
                   <DialogFooter className="pt-2">
                     <Button
                       type="button"
+                      size="lg"
                       variant="outline"
                       className="rounded-xl"
                       onClick={() => setCreateDialogOpen(false)}
@@ -362,6 +365,7 @@ export default function ProjectsPage() {
                     </Button>
                     <Button
                       type="submit"
+                      size="lg"
                       disabled={form.formState.isSubmitting}
                       className="rounded-xl"
                     >
@@ -440,12 +444,12 @@ export default function ProjectsPage() {
                     <CardFooter className="justify-between gap-2">
                       <div className="flex items-center gap-1.5">
                         <Link href={`/projects/${project.id}`}>
-                          <Button size="sm" className="rounded-full">
+                          <Button size="lg" className="rounded-full">
                             Open →
                           </Button>
                         </Link>
                         <Button
-                          size="sm"
+                          size="lg"
                           variant="outline"
                           className="rounded-full"
                           disabled={syncingId === project.id}
@@ -458,14 +462,14 @@ export default function ProjectsPage() {
                       {confirmDeleteId === project.id ? (
                         <div className="flex items-center gap-1">
                           <Button
-                            size="xs"
+                            size="lg"
                             variant="destructive"
                             onClick={() => handleDelete(project.id)}
                           >
                             Confirm
                           </Button>
                           <Button
-                            size="xs"
+                            size="lg"
                             variant="ghost"
                             onClick={() => setConfirmDeleteId(null)}
                           >
@@ -474,7 +478,7 @@ export default function ProjectsPage() {
                         </div>
                       ) : (
                         <Button
-                          size="xs"
+                          size="lg"
                           variant="ghost"
                           onClick={() => setConfirmDeleteId(project.id)}
                         >

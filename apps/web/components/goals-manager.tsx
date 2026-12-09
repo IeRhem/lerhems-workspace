@@ -580,6 +580,7 @@ export function GoalsManager() {
                 <DialogFooter className="pt-2">
                   <Button
                     type="button"
+                    size="lg"
                     variant="outline"
                     className="rounded-xl"
                     onClick={() => setCreateDialogOpen(false)}
@@ -588,6 +589,7 @@ export function GoalsManager() {
                   </Button>
                   <Button
                     type="submit"
+                    size="lg"
                     disabled={form.formState.isSubmitting}
                     className="rounded-xl"
                   >

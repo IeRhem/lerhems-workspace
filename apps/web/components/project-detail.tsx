@@ -292,10 +292,12 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </CardDescription>
           <div className="mt-4 flex gap-2">
             <a href="/api/v1/auth/github/login">
-              <Button className="rounded-full">Login with GitHub</Button>
+              <Button size="lg" className="rounded-full">
+                Login with GitHub
+              </Button>
             </a>
             <Link href="/projects">
-              <Button variant="outline" className="rounded-full">
+              <Button size="lg" variant="outline" className="rounded-full">
                 Back to Projects
               </Button>
             </Link>
@@ -387,7 +389,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               </label>
 
               <Button
-                size="sm"
+                size="lg"
                 variant="outline"
                 className="rounded-xl"
                 onClick={() => setShowRepoPicker(true)}
@@ -395,7 +397,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 Link GitHub Repo ({project.repos.length})
               </Button>
 
-              <Button size="sm" className="rounded-xl" disabled={syncing} onClick={handleSyncCommits}>
+              <Button size="lg" className="rounded-xl" disabled={syncing} onClick={handleSyncCommits}>
                 {syncing ? "Syncing..." : "Sync Commits"}
               </Button>
             </div>
@@ -458,7 +460,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 />
                 {availableReposQuery.isError && (
                   <a href="/api/v1/auth/github/login">
-                    <Button type="button" size="sm" variant="outline" className="rounded-full">
+                    <Button type="button" size="lg" variant="outline" className="rounded-full">
                       Reconnect GitHub
                     </Button>
                   </a>
@@ -475,7 +477,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     Could not load GitHub repositories — your GitHub session may have expired.
                   </p>
                   <a href="/api/v1/auth/github/login" className="inline-block">
-                    <Button type="button" size="xs" className="rounded-full">
+                    <Button type="button" size="lg" className="rounded-full">
                       Reconnect GitHub
                     </Button>
                   </a>
@@ -507,7 +509,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                             Linked
                           </Badge>
                         ) : (
-                          <Button size="xs" onClick={() => handleAttachRepo(repo)}>
+                          <Button size="lg" onClick={() => handleAttachRepo(repo)}>
                             Attach
                           </Button>
                         )}
@@ -521,6 +523,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             <DialogFooter>
               <Button
                 type="button"
+                size="lg"
                 variant="outline"
                 className="rounded-xl"
                 onClick={() => setShowRepoPicker(false)}
@@ -556,7 +559,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       <Button
                         key={status}
                         type="button"
-                        size="xs"
+                        size="lg"
                         variant={statusFilter === status ? "default" : "outline"}
                         onClick={() => setStatusFilter(status)}
                         className="rounded-full px-3 capitalize"
@@ -568,7 +571,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 </div>
                 <Button
                   type="button"
-                  size="sm"
+                  size="lg"
                   className="rounded-full"
                   onClick={() => setTaskDialogOpen(true)}
                 >
@@ -743,6 +746,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 <DialogFooter className="pt-2">
                   <Button
                     type="button"
+                    size="lg"
                     variant="outline"
                     className="rounded-xl"
                     onClick={() => setTaskDialogOpen(false)}
@@ -751,6 +755,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   </Button>
                   <Button
                     type="submit"
+                    size="lg"
                     disabled={taskForm.formState.isSubmitting}
                     className="rounded-xl"
                   >
@@ -827,13 +832,13 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                               {link.status === "pending_review" && (
                                 <span className="flex items-center gap-1">
                                   <Button
-                                    size="xs"
+                                    size="lg"
                                     onClick={() => handleReviewLink(link.id, "approve")}
                                   >
                                     Approve
                                   </Button>
                                   <Button
-                                    size="xs"
+                                    size="lg"
                                     variant="ghost"
                                     onClick={() => handleReviewLink(link.id, "dismiss")}
                                   >
@@ -867,7 +872,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                           </SelectGroup>
                         </SelectContent>
                       </Select>
-                      <Button size="sm" variant="ghost" onClick={() => handleDeleteTask(task.id)}>
+                      <Button size="lg" variant="ghost" onClick={() => handleDeleteTask(task.id)}>
                         Delete
                       </Button>
                     </div>

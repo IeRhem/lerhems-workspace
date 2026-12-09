@@ -80,7 +80,7 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
             <span className="font-heading tracking-wide uppercase">Workspace</span>
           </Link>
           <Link href="/">
-            <Button size="sm" variant="outline" className="rounded-full">
+            <Button size="lg" variant="outline" className="rounded-full">
               Build Your Own Workspace →
             </Button>
           </Link>

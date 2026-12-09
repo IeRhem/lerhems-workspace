@@ -413,8 +413,9 @@ export function WorkspaceDashboard() {
             </h1>
             <Button
               type="button"
+              size="lg"
               onClick={() => setShowQuickTask((prev) => !prev)}
-              className="h-8 rounded-full bg-white px-4 text-xs font-bold text-neutral-950 shadow-xs hover:bg-white/90"
+              className="rounded-full bg-white px-4 text-xs font-bold text-neutral-950 shadow-xs hover:bg-white/90"
             >
               + New Task
             </Button>
@@ -671,6 +672,7 @@ export function WorkspaceDashboard() {
               <DialogFooter className="pt-2">
                 <Button
                   type="button"
+                  size="lg"
                   variant="outline"
                   className="rounded-xl"
                   onClick={() => setShowQuickTask(false)}
@@ -679,6 +681,7 @@ export function WorkspaceDashboard() {
                 </Button>
                 <Button
                   type="submit"
+                  size="lg"
                   disabled={quickForm.formState.isSubmitting}
                   className="rounded-xl"
                 >
@@ -705,7 +708,7 @@ export function WorkspaceDashboard() {
               <Card className="h-full min-h-[210px] justify-between rounded-[26px] p-5">
                 <p className="text-sm font-semibold">Create your first project</p>
                 <Link href="/projects">
-                  <Button size="sm" className="rounded-full">
+                  <Button size="lg" className="rounded-full">
                     Go to Projects →
                   </Button>
                 </Link>
@@ -775,14 +778,14 @@ export function WorkspaceDashboard() {
                   </div>
                   <div className="mt-4 flex items-center gap-2">
                     <Button
-                      size="sm"
+                      size="lg"
                       className="rounded-full px-3.5"
                       onClick={() => handleReview(item.link_id, "approve")}
                     >
                       Approve &amp; Complete
                     </Button>
                     <Button
-                      size="sm"
+                      size="lg"
                       variant="ghost"
                       className="rounded-full"
                       onClick={() => handleReview(item.link_id, "dismiss")}
@@ -812,7 +815,7 @@ export function WorkspaceDashboard() {
                 <Button
                   key={filter}
                   type="button"
-                  size="sm"
+                  size="lg"
                   variant={projectFilter === filter ? "default" : "outline"}
                   onClick={() => setProjectFilter(filter)}
                   className={cn(
@@ -918,7 +921,7 @@ export function WorkspaceDashboard() {
                 <Button
                   key={level}
                   type="button"
-                  size="sm"
+                  size="lg"
                   variant={priorityFilter === level ? "default" : "outline"}
                   onClick={() => setPriorityFilter(level)}
                   className={cn(

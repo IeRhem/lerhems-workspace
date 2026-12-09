@@ -63,6 +63,7 @@ export function DatePicker({
           <Button
             id={id}
             type="button"
+            size="lg"
             variant="outline"
             aria-invalid={ariaInvalid || undefined}
             className={cn(
@@ -92,7 +93,7 @@ export function DatePicker({
           <div className="border-border flex justify-end border-t p-2">
             <Button
               type="button"
-              size="xs"
+              size="lg"
               variant="ghost"
               onClick={() => {
                 onChange("")

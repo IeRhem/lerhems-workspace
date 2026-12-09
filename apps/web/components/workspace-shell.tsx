@@ -169,7 +169,7 @@ export function WorkspaceShell({
                   <span className="text-xs font-medium">@{auth.user.username}</span>
                 </div>
                 <Button
-                  size="sm"
+                  size="lg"
                   variant="ghost"
                   className="rounded-full"
                   onClick={handleLogout}
@@ -179,7 +179,7 @@ export function WorkspaceShell({
               </div>
             ) : (
               <a href="/api/v1/auth/github/login">
-                <Button size="sm" variant="outline" className="rounded-full px-3.5">
+                <Button size="lg" variant="outline" className="rounded-full px-3.5">
                   Login with GitHub
                 </Button>
               </a>

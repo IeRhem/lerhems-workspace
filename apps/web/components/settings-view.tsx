@@ -128,7 +128,7 @@ export function SettingsView() {
               {(["dark", "light", "system"] as const).map((option) => (
                 <Button
                   key={option}
-                  size="sm"
+                  size="lg"
                   variant={theme === option ? "default" : "outline"}
                   className="rounded-full capitalize"
                   onClick={() => updateThemePreference(option)}
@@ -195,7 +195,7 @@ export function SettingsView() {
                   Sign in with GitHub to inspect integration readiness and your webhook URL.
                 </p>
                 <a href="/api/v1/auth/github/login">
-                  <Button size="sm" className="rounded-full">
+                  <Button size="lg" className="rounded-full">
                     Login with GitHub
                   </Button>
                 </a>
@@ -256,7 +256,7 @@ export function SettingsView() {
                     <p className="truncate font-mono text-xs">{integrations.webhook_url}</p>
                   </div>
                   <Button
-                    size="sm"
+                    size="lg"
                     variant="outline"
                     className="rounded-xl"
                     onClick={() => copyWebhookUrl(integrations.webhook_url)}

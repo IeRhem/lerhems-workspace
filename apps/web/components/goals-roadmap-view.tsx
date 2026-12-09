@@ -183,7 +183,7 @@ export function GoalsRoadmapView({
                       {isAuthenticated && (
                         <Button
                           type="button"
-                          size="xs"
+                          size="lg"
                           variant="ghost"
                           onClick={() => onDeleteGoal(goal.id)}
                         >
