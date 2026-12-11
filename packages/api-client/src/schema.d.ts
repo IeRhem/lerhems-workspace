@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Health Check
-         * @description Service health probe.
+         * @description Service health probe with DB connectivity check.
          */
         get: operations["health_check_api_v1_health_get"];
         put?: never;
@@ -78,7 +78,11 @@ export interface paths {
         get: operations["get_auth_status_api_v1_auth_me_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete My Account
+         * @description Permanently delete the authenticated user and all owned data.
+         */
+        delete: operations["delete_my_account_api_v1_auth_me_delete"];
         options?: never;
         head?: never;
         /**
@@ -86,6 +90,26 @@ export interface paths {
          * @description Update theme and AI auto-approve preferences for the current user.
          */
         patch: operations["update_my_preferences_api_v1_auth_me_patch"];
+        trace?: never;
+    };
+    "/api/v1/auth/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export My Data
+         * @description Export all user-owned projects, tasks, milestones, and goals (without tokens/secrets).
+         */
+        get: operations["export_my_data_api_v1_auth_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/auth/integrations": {
@@ -122,6 +146,26 @@ export interface paths {
          * @description Invalidate the current session cookie.
          */
         post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout All Sessions
+         * @description Revoke all active sessions for the current user across every device.
+         */
+        post: operations["logout_all_sessions_api_v1_auth_logout_all_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -220,6 +264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/repos/{repo_id}/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Configure Repo Webhook
+         * @description Generate a per-repo webhook secret and attempt GitHub webhook registration.
+         */
+        post: operations["configure_repo_webhook_api_v1_projects__project_id__repos__repo_id__webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/repos/{repo_id}": {
         parameters: {
             query?: never;
@@ -251,10 +315,49 @@ export interface paths {
         put?: never;
         /**
          * Sync Project Commits
-         * @description Fetch the full GitHub history of linked repos, match commits against open tasks,
-         *     then import remaining commits as done tasks and merge commits as milestones.
+         * @description Sync GitHub repo commits inline or asynchronously via QStash / background task.
          */
         post: operations["sync_project_commits_api_v1_projects__project_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/sync-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Sync Jobs
+         * @description List recent repository sync jobs for an owned project.
+         */
+        get: operations["list_project_sync_jobs_api_v1_projects__project_id__sync_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/sync-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Sync Job
+         * @description Fetch the status of a specific project sync job.
+         */
+        get: operations["get_project_sync_job_api_v1_projects__project_id__sync_jobs__job_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -508,7 +611,7 @@ export interface paths {
         put?: never;
         /**
          * Github Webhook
-         * @description Ingest signed GitHub webhook events and trigger commit-to-task matching.
+         * @description Ingest signed GitHub webhook events (global or per-repo secret) and match commits.
          */
         post: operations["github_webhook_api_v1_webhooks_github_post"];
         delete?: never;
@@ -551,6 +654,46 @@ export interface paths {
         get: operations["get_public_goal_roadmap_api_v1_public_goals__slug__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/internal/sync-jobs/{job_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Sync Job Worker
+         * @description Execute a queued sync job from QStash or internal worker trigger.
+         */
+        post: operations["run_sync_job_worker_api_v1_internal_sync_jobs__job_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/internal/webhooks/github/process": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Process Queued Webhook
+         * @description Process a queued GitHub webhook payload delivered by QStash.
+         */
+        post: operations["process_queued_webhook_api_v1_internal_webhooks_github_process_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -955,6 +1098,11 @@ export interface components {
             status: string;
             /** Service */
             service: string;
+            /**
+             * Database
+             * @default ok
+             */
+            database: string;
         };
         /** IntegrationStatusResponse */
         IntegrationStatusResponse: {
@@ -968,6 +1116,18 @@ export interface components {
             webhook_url: string;
             /** Gemini Model */
             gemini_model: string;
+            /** Github App Install Url */
+            github_app_install_url?: string | null;
+            /**
+             * Qstash Configured
+             * @default false
+             */
+            qstash_configured: boolean;
+            /**
+             * Rate Limit Backend
+             * @default memory
+             */
+            rate_limit_backend: string;
         };
         /** PendingVerificationRead */
         PendingVerificationRead: {
@@ -1162,6 +1322,13 @@ export interface components {
             default_branch: string;
             /** Last Synced At */
             last_synced_at?: string | null;
+            /**
+             * Webhook Configured
+             * @default false
+             */
+            webhook_configured: boolean;
+            /** Github Webhook Id */
+            github_webhook_id?: number | null;
         };
         /** ProjectSyncResponse */
         ProjectSyncResponse: {
@@ -1170,11 +1337,20 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Commits Ingested */
+            /**
+             * Commits Ingested
+             * @default 0
+             */
             commits_ingested: number;
-            /** Tasks Auto Completed */
+            /**
+             * Tasks Auto Completed
+             * @default 0
+             */
             tasks_auto_completed: number;
-            /** Suggestions Created */
+            /**
+             * Suggestions Created
+             * @default 0
+             */
             suggestions_created: number;
             /**
              * Tasks Imported
@@ -1186,6 +1362,13 @@ export interface components {
              * @default 0
              */
             milestones_created: number;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Status
+             * @default completed
+             */
+            status: string;
         };
         /** ProjectUpdate */
         ProjectUpdate: {
@@ -1305,6 +1488,60 @@ export interface components {
             completion_source?: ("manual" | "commit_rule" | "commit_ai" | "commit_import") | null;
             /** Completed At */
             completed_at?: string | null;
+        };
+        /** RepoWebhookSetupResponse */
+        RepoWebhookSetupResponse: {
+            /**
+             * Repo Id
+             * Format: uuid
+             */
+            repo_id: string;
+            /** Webhook Url */
+            webhook_url: string;
+            /** Secret */
+            secret: string;
+            /** Auto Registered */
+            auto_registered: boolean;
+            /** Github Webhook Id */
+            github_webhook_id?: number | null;
+        };
+        /** SyncJobRead */
+        SyncJobRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Status */
+            status: string;
+            /** Mode */
+            mode: string;
+            /** Commits Ingested */
+            commits_ingested: number;
+            /** Tasks Auto Completed */
+            tasks_auto_completed: number;
+            /** Suggestions Created */
+            suggestions_created: number;
+            /** Tasks Imported */
+            tasks_imported: number;
+            /** Milestones Created */
+            milestones_created: number;
+            /** Error Message */
+            error_message?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** TaskCommitLinkRead */
         TaskCommitLinkRead: {
@@ -1598,9 +1835,11 @@ export interface operations {
     };
     github_callback_api_v1_auth_github_callback_get: {
         parameters: {
-            query: {
-                code: string;
-                state: string;
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+                error_description?: string | null;
             };
             header?: never;
             path?: never;
@@ -1648,6 +1887,28 @@ export interface operations {
             };
         };
     };
+    delete_my_account_api_v1_auth_me_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
     update_my_preferences_api_v1_auth_me_patch: {
         parameters: {
             query?: never;
@@ -1677,6 +1938,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_my_data_api_v1_auth_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -1718,6 +2001,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
+    logout_all_sessions_api_v1_auth_logout_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -1926,6 +2231,38 @@ export interface operations {
             };
         };
     };
+    configure_repo_webhook_api_v1_projects__project_id__repos__repo_id__webhook_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoWebhookSetupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     unlink_project_repo_api_v1_projects__project_id__repos__repo_id__delete: {
         parameters: {
             query?: never;
@@ -1958,7 +2295,10 @@ export interface operations {
     };
     sync_project_commits_api_v1_projects__project_id__sync_post: {
         parameters: {
-            query?: never;
+            query?: {
+                background?: boolean;
+                full?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1974,6 +2314,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_sync_jobs_api_v1_projects__project_id__sync_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_sync_job_api_v1_projects__project_id__sync_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobRead"];
                 };
             };
             /** @description Validation Error */
@@ -2466,9 +2869,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2540,6 +2941,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_sync_job_worker_api_v1_internal_sync_jobs__job_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    process_queued_webhook_api_v1_internal_webhooks_github_process_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
@@ -5,6 +6,8 @@ from urllib.parse import urlencode
 import httpx
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
@@ -217,12 +220,23 @@ async def list_user_repos(
     )
 
 
+def _warn_if_rate_limited(resp: httpx.Response, endpoint: str) -> None:
+    remaining_raw = resp.headers.get("X-RateLimit-Remaining")
+    if remaining_raw and remaining_raw.isdigit() and int(remaining_raw) < 50:
+        logger.warning(
+            "GitHub API rate limit low (%s remaining) on %s",
+            remaining_raw,
+            endpoint,
+        )
+
+
 async def list_repo_commits(
     access_token: str,
     full_name: str,
     branch: str | None = None,
     per_page: int = 100,
     max_pages: int | None = None,
+    since: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch branch commit history (newest first), paginating until exhausted or ``max_pages``."""
     headers = {
@@ -232,6 +246,9 @@ async def list_repo_commits(
     params: dict[str, Any] = {"per_page": per_page}
     if branch:
         params["sha"] = branch
+    if since is not None:
+        normalized_since = since if since.tzinfo else since.replace(tzinfo=UTC)
+        params["since"] = normalized_since.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         raw_commits: list[dict[str, Any]] = []
@@ -242,6 +259,7 @@ async def list_repo_commits(
                 headers=headers,
                 params={**params, "page": page},
             )
+            _warn_if_rate_limited(resp, f"/repos/{full_name}/commits")
             if resp.status_code == 409:
                 # Empty repository: GitHub returns 409 Conflict.
                 break
@@ -333,3 +351,46 @@ async def get_commit_detail(access_token: str, full_name: str, sha: str) -> dict
         "deletions": deletions,
         "parent_count": parent_count,
     }
+
+
+async def create_repo_webhook(
+    access_token: str,
+    full_name: str,
+    webhook_url: str,
+    secret: str,
+) -> int | None:
+    """Attempt to register a repository webhook via GitHub API; return hook ID on success."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/vnd.github+json",
+    }
+    body = {
+        "name": "web",
+        "active": True,
+        "events": ["push", "pull_request", "issues"],
+        "config": {
+            "url": webhook_url,
+            "content_type": "json",
+            "secret": secret,
+            "insecure_ssl": "0",
+        },
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{GITHUB_API_BASE}/repos/{full_name}/hooks",
+                headers=headers,
+                json=body,
+            )
+            if resp.status_code in {200, 201}:
+                data = resp.json()
+                hook_id = data.get("id")
+                return int(hook_id) if hook_id is not None else None
+            logger.info(
+                "GitHub webhook auto-registration returned %s for %s",
+                resp.status_code,
+                full_name,
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("GitHub webhook auto-registration failed for %s: %s", full_name, exc)
+    return None

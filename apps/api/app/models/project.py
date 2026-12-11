@@ -76,6 +76,8 @@ class ProjectRepo(Base):
     github_repo_id: Mapped[int] = mapped_column(BigInteger, index=True, nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     default_branch: Mapped[str] = mapped_column(String(100), default="main", nullable=False)
+    encrypted_webhook_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    github_webhook_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     project: Mapped[Project] = relationship(back_populates="repos")
@@ -210,3 +212,44 @@ class ProjectMilestone(Base):
     project: Mapped[Project] = relationship(back_populates="milestones")
     commit_event: Mapped[CommitEvent | None] = relationship()
     tasks: Mapped[list[ProjectTask]] = relationship(back_populates="milestone")
+
+
+class SyncJob(Base):
+    """Tracks asynchronous or inline repository sync executions."""
+
+    __tablename__ = "sync_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
+    mode: Mapped[str] = mapped_column(String(24), default="incremental", nullable=False)
+    commits_ingested: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    tasks_auto_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    suggestions_created: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    tasks_imported: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    milestones_created: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class AIUsageDaily(Base):
+    """Tracks per-user daily Gemini AI matching calls for quota enforcement."""
+
+    __tablename__ = "ai_usage_daily"
+    __table_args__ = (UniqueConstraint("user_id", "usage_date", name="uq_ai_usage_user_date"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    usage_date: Mapped[date] = mapped_column(Date, nullable=False)
+    call_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

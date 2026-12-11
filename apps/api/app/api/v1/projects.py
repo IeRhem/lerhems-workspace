@@ -1,21 +1,24 @@
 import secrets
 import uuid
-from datetime import UTC, datetime, timedelta
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import decrypt_secret, encrypt_secret, get_current_user
+from app.core.rate_limit import rate_limit_dependency
+from app.core.security import encrypt_secret, get_current_user
 from app.models.project import (
     CommitEvent,
     Project,
     ProjectMilestone,
     ProjectRepo,
     ProjectTask,
+    SyncJob,
     TaskCommitLink,
 )
 from app.models.user import GitHubInstallation, User
@@ -28,16 +31,21 @@ from app.schemas.project import (
     ProjectRepoRead,
     ProjectSyncResponse,
     ProjectUpdate,
+    RepoWebhookSetupResponse,
+    SyncJobRead,
 )
-from app.services.commit_import import import_commits_as_tasks, is_merge_commit
-from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
+from app.services.github_auth import refresh_and_save_token, resolve_github_access_token
 from app.services.github_client import (
+    create_repo_webhook,
     get_commit_detail,
     list_repo_commits,
     list_user_repos,
-    pack_github_tokens,
     refresh_github_access_token,
-    unpack_github_tokens,
+)
+from app.services.sync_service import (
+    dispatch_qstash_job,
+    execute_sync_job,
+    run_sync_job_in_background,
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -82,50 +90,6 @@ async def _get_owned_project(
     return project
 
 
-async def _refresh_and_save_token(
-    installation: GitHubInstallation,
-    refresh_token: str,
-    db: AsyncSession,
-) -> tuple[str, str | None]:
-    """Refresh an expired GitHub token and persist the rotated credentials."""
-    try:
-        tokens = await refresh_github_access_token(refresh_token)
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="GitHub access token expired. Please reconnect GitHub.",
-        ) from exc
-
-    new_access = str(tokens["access_token"])
-    new_refresh = str(tokens["refresh_token"]) if tokens.get("refresh_token") else None
-    expires_in = tokens.get("expires_in")
-    installation.encrypted_access_token = encrypt_secret(
-        pack_github_tokens(new_access, new_refresh)
-    )
-    installation.token_expires_at = (
-        datetime.now(UTC) + timedelta(seconds=int(expires_in))
-        if expires_in is not None
-        else None
-    )
-    await db.commit()
-    return new_access, new_refresh
-
-
-async def _resolve_github_access_token(
-    installation: GitHubInstallation,
-    db: AsyncSession,
-) -> tuple[str, str | None]:
-    """Decrypt the stored GitHub token and refresh proactively if near expiry."""
-    raw_secret = decrypt_secret(installation.encrypted_access_token)
-    access_token, refresh_token = unpack_github_tokens(raw_secret)
-    expires_at = installation.token_expires_at
-    if expires_at is not None:
-        normalized_expiry = expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC)
-        if datetime.now(UTC) + timedelta(seconds=60) >= normalized_expiry and refresh_token:
-            return await _refresh_and_save_token(installation, refresh_token, db)
-    return access_token, refresh_token
-
-
 @router.get("/github/available-repos", response_model=list[GitHubRepoOption])
 async def get_available_github_repos(
     current_user: User = Depends(get_current_user),
@@ -145,7 +109,9 @@ async def get_available_github_repos(
             detail="No GitHub connection found for this account",
         )
 
-    token, refresh_token = await _resolve_github_access_token(installation, db)
+    token, refresh_token = await resolve_github_access_token(
+        installation, db, refresh_fn=refresh_github_access_token
+    )
     try:
         repos = await list_user_repos(token, username=current_user.username)
     except httpx.HTTPStatusError as exc:
@@ -155,7 +121,12 @@ async def get_available_github_repos(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="GitHub access token expired. Please reconnect GitHub.",
                 ) from exc
-            token, _ = await _refresh_and_save_token(installation, refresh_token, db)
+            token, _ = await refresh_and_save_token(
+                installation,
+                refresh_token,
+                db,
+                refresh_fn=refresh_github_access_token,
+            )
             try:
                 repos = await list_user_repos(token, username=current_user.username)
             except httpx.HTTPStatusError as retry_exc:
@@ -311,6 +282,66 @@ async def attach_project_repo(
     return ProjectRepoRead.model_validate(repo)
 
 
+@router.post("/{project_id}/repos/{repo_id}/webhook", response_model=RepoWebhookSetupResponse)
+async def configure_repo_webhook(
+    project_id: uuid.UUID,
+    repo_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> RepoWebhookSetupResponse:
+    """Generate a per-repo webhook secret and attempt GitHub webhook registration."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    repo_stmt = select(ProjectRepo).where(
+        ProjectRepo.id == repo_id,
+        ProjectRepo.project_id == project.id,
+    )
+    repo = (await db.execute(repo_stmt)).scalar_one_or_none()
+    if repo is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Linked repository not found",
+        )
+
+    plaintext_secret = secrets.token_hex(24)
+    repo.encrypted_webhook_secret = encrypt_secret(plaintext_secret)
+    webhook_url = f"{settings.frontend_url.rstrip('/')}/api/v1/webhooks/github"
+
+    auto_registered = False
+    hook_id: int | None = None
+    inst_stmt = (
+        select(GitHubInstallation)
+        .where(GitHubInstallation.user_id == current_user.id)
+        .order_by(GitHubInstallation.created_at.desc())
+        .limit(1)
+    )
+    installation = (await db.execute(inst_stmt)).scalar_one_or_none()
+    if installation is not None:
+        try:
+            token, _ = await resolve_github_access_token(
+                installation, db, refresh_fn=refresh_github_access_token
+            )
+            hook_id = await create_repo_webhook(
+                access_token=token,
+                full_name=repo.full_name,
+                webhook_url=webhook_url,
+                secret=plaintext_secret,
+            )
+            if hook_id is not None:
+                repo.github_webhook_id = hook_id
+                auto_registered = True
+        except HTTPException:
+            pass
+
+    await db.commit()
+    return RepoWebhookSetupResponse(
+        repo_id=repo.id,
+        webhook_url=webhook_url,
+        secret=plaintext_secret,
+        auto_registered=auto_registered,
+        github_webhook_id=hook_id,
+    )
+
+
 @router.delete("/{project_id}/repos/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def unlink_project_repo(
     project_id: uuid.UUID,
@@ -330,7 +361,6 @@ async def unlink_project_repo(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Linked repository not found",
         )
-    # Preserve provenance on imported milestones and tasks before cascade-deleting repo commits.
     ms_preserve_stmt = (
         select(ProjectMilestone, CommitEvent)
         .join(CommitEvent, CommitEvent.id == ProjectMilestone.commit_event_id)
@@ -361,14 +391,22 @@ async def unlink_project_repo(
     await db.commit()
 
 
-@router.post("/{project_id}/sync", response_model=ProjectSyncResponse)
+@router.post(
+    "/{project_id}/sync",
+    response_model=ProjectSyncResponse,
+    dependencies=[
+        Depends(rate_limit_dependency("project_sync", limit=10, window_seconds=60, by_user=True))
+    ],
+)
 async def sync_project_commits(
     project_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    background: bool = Query(default=False),
+    full: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> ProjectSyncResponse:
-    """Fetch the full GitHub history of linked repos, match commits against open tasks,
-    then import remaining commits as done tasks and merge commits as milestones."""
+) -> ProjectSyncResponse | JSONResponse:
+    """Sync GitHub repo commits inline or asynchronously via QStash / background task."""
     project = await _get_owned_project(project_id, current_user.id, db)
     if not project.repos:
         return ProjectSyncResponse(
@@ -376,147 +414,87 @@ async def sync_project_commits(
             commits_ingested=0,
             tasks_auto_completed=0,
             suggestions_created=0,
+            status="completed",
         )
 
-    inst_stmt = (
-        select(GitHubInstallation)
-        .where(GitHubInstallation.user_id == current_user.id)
-        .order_by(GitHubInstallation.created_at.desc())
-        .limit(1)
+    job = SyncJob(
+        project_id=project.id,
+        user_id=current_user.id,
+        status="queued",
+        mode="full" if full else "incremental",
     )
-    installation = (await db.execute(inst_stmt)).scalar_one_or_none()
-    if installation is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Connect your GitHub account before syncing repositories",
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+
+    if background:
+        queued_via_qstash = await dispatch_qstash_job(
+            f"/api/v1/internal/sync-jobs/{job.id}/run",
+            {"job_id": str(job.id)},
+        )
+        if not queued_via_qstash:
+            background_tasks.add_task(run_sync_job_in_background, job.id)
+        payload = ProjectSyncResponse(
+            project_id=project.id,
+            job_id=job.id,
+            status="queued",
+        )
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content=payload.model_dump(mode="json"),
         )
 
-    token, refresh_token = await _resolve_github_access_token(installation, db)
-    ai_provider = GeminiCommitMatcher()
-
-    commits_ingested = 0
-    tasks_auto_completed = 0
-    suggestions_created = 0
-    enriched_count = 0
-    now = datetime.now(UTC)
-    # Only the newest commits per repo go through (paid) AI matching; older history
-    # still gets deterministic key matching and is imported as completed work.
-    ai_match_budget = 20
-
-    for repo in project.repos:
-        try:
-            raw_commits = await list_repo_commits(
-                access_token=token,
-                full_name=repo.full_name,
-                branch=repo.default_branch,
-                max_pages=None,
-            )
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == status.HTTP_401_UNAUTHORIZED and refresh_token:
-                token, refresh_token = await _refresh_and_save_token(
-                    installation, refresh_token, db
-                )
-                try:
-                    raw_commits = await list_repo_commits(
-                        access_token=token,
-                        full_name=repo.full_name,
-                        branch=repo.default_branch,
-                        max_pages=None,
-                    )
-                except httpx.HTTPStatusError as retry_exc:
-                    if retry_exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
-                        raise HTTPException(
-                            status_code=status.HTTP_401_UNAUTHORIZED,
-                            detail="GitHub access token expired. Please reconnect GitHub.",
-                        ) from retry_exc
-                    raise HTTPException(
-                        status_code=status.HTTP_502_BAD_GATEWAY,
-                        detail=f"GitHub API returned {retry_exc.response.status_code}",
-                    ) from retry_exc
-            elif exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="GitHub access token expired. Please reconnect GitHub.",
-                ) from exc
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"GitHub API returned {exc.response.status_code}",
-                ) from exc
-        except httpx.RequestError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Could not reach GitHub API",
-            ) from exc
-        for index, item in enumerate(raw_commits):
-            computed_is_merge = is_merge_commit(
-                item["message"], int(item.get("parent_count") or 0)
-            )
-            exists_stmt = select(CommitEvent).where(
-                CommitEvent.project_repo_id == repo.id,
-                CommitEvent.sha == item["sha"],
-            )
-            existing_commit = (await db.execute(exists_stmt)).scalar_one_or_none()
-            if existing_commit is not None:
-                if computed_is_merge and not existing_commit.is_merge:
-                    existing_commit.is_merge = True
-                continue
-
-            files_changed = item["files_changed"]
-            additions = item["additions"]
-            deletions = item["deletions"]
-            if enriched_count < 10:
-                detail = await get_commit_detail(
-                    access_token=token,
-                    full_name=repo.full_name,
-                    sha=item["sha"],
-                )
-                files_changed = detail["files_changed"]
-                additions = detail["additions"]
-                deletions = detail["deletions"]
-                enriched_count += 1
-
-            commit_event = CommitEvent(
-                project_repo_id=repo.id,
-                sha=item["sha"],
-                message=item["message"],
-                author_name=item["author_name"],
-                branch=item["branch"],
-                html_url=item["html_url"],
-                files_changed=files_changed,
-                additions=additions,
-                deletions=deletions,
-                is_merge=computed_is_merge,
-                committed_at=item["committed_at"],
-            )
-            db.add(commit_event)
-            await db.flush()
-            commits_ingested += 1
-
-            auto_done, suggested = await process_commit_for_project(
-                db=db,
-                project=project,
-                commit_event=commit_event,
-                ai_provider=(
-                    None if commit_event.is_merge or index >= ai_match_budget else ai_provider
-                ),
-                auto_approve_threshold=current_user.ai_auto_approve_threshold,
-            )
-            tasks_auto_completed += auto_done
-            suggestions_created += suggested
-
-        repo.last_synced_at = now
-
-    import_result = await import_commits_as_tasks(db, project)
-    await db.commit()
+    completed_job = await execute_sync_job(
+        db,
+        job.id,
+        list_commits_fn=list_repo_commits,
+        get_detail_fn=get_commit_detail,
+        refresh_fn=refresh_github_access_token,
+    )
     return ProjectSyncResponse(
         project_id=project.id,
-        commits_ingested=commits_ingested,
-        tasks_auto_completed=tasks_auto_completed,
-        suggestions_created=suggestions_created,
-        tasks_imported=import_result.tasks_imported,
-        milestones_created=import_result.milestones_created,
+        commits_ingested=completed_job.commits_ingested,
+        tasks_auto_completed=completed_job.tasks_auto_completed,
+        suggestions_created=completed_job.suggestions_created,
+        tasks_imported=completed_job.tasks_imported,
+        milestones_created=completed_job.milestones_created,
+        job_id=completed_job.id,
+        status=completed_job.status,
     )
+
+
+@router.get("/{project_id}/sync-jobs", response_model=list[SyncJobRead])
+async def list_project_sync_jobs(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[SyncJobRead]:
+    """List recent repository sync jobs for an owned project."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    stmt = (
+        select(SyncJob)
+        .where(SyncJob.project_id == project.id)
+        .order_by(SyncJob.created_at.desc())
+        .limit(20)
+    )
+    jobs = (await db.execute(stmt)).scalars().all()
+    return [SyncJobRead.model_validate(job) for job in jobs]
+
+
+@router.get("/{project_id}/sync-jobs/{job_id}", response_model=SyncJobRead)
+async def get_project_sync_job(
+    project_id: uuid.UUID,
+    job_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SyncJobRead:
+    """Fetch the status of a specific project sync job."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    stmt = select(SyncJob).where(SyncJob.id == job_id, SyncJob.project_id == project.id)
+    job = (await db.execute(stmt)).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sync job not found")
+    return SyncJobRead.model_validate(job)
 
 
 @router.get("/{project_id}/commits", response_model=list[CommitEventRead])

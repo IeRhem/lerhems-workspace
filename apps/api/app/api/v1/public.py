@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit_dependency
 from app.models.goal import Goal
 from app.models.project import Project
 from app.schemas.goal import GoalTreeNode
@@ -17,7 +18,11 @@ from app.schemas.public import (
 )
 from app.services.goal_rollup import compute_goal_tree
 
-router = APIRouter(prefix="/public", tags=["public"])
+router = APIRouter(
+    prefix="/public",
+    tags=["public"],
+    dependencies=[Depends(rate_limit_dependency("public", limit=60, window_seconds=60))],
+)
 
 
 def _find_node(nodes: list[GoalTreeNode], target_id: uuid.UUID) -> GoalTreeNode | None:
@@ -102,7 +107,10 @@ async def get_public_goal_roadmap(
             detail="Public goal roadmap not found",
         )
 
-    all_user_goals_stmt = select(Goal).where(Goal.user_id == root_goal.user_id)
+    all_user_goals_stmt = select(Goal).where(
+        Goal.user_id == root_goal.user_id,
+        Goal.is_public.is_(True),
+    )
     all_goals = list((await db.execute(all_user_goals_stmt)).scalars().all())
     tree = compute_goal_tree(all_goals)
     target_node = _find_node(tree, root_goal.id)

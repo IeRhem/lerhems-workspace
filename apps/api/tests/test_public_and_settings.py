@@ -90,6 +90,7 @@ async def test_public_goal_roadmap_rollup(
             "title": "Ship MVP",
             "metric_type": "boolean",
             "status": "done",
+            "is_public": True,
         },
     )
 

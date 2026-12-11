@@ -30,6 +30,9 @@ class IntegrationStatusResponse(BaseModel):
     webhook_secret_configured: bool
     webhook_url: str
     gemini_model: str
+    github_app_install_url: str | None = None
+    qstash_configured: bool = False
+    rate_limit_backend: str = "memory"
 
 
 class AuthStatusResponse(BaseModel):
@@ -41,3 +44,4 @@ class AuthStatusResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     service: str
+    database: str = "ok"

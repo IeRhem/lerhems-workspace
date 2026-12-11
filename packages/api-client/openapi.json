@@ -11,7 +11,7 @@
           "health"
         ],
         "summary": "Health Check",
-        "description": "Service health probe.",
+        "description": "Service health probe with DB connectivity check.",
         "operationId": "health_check_api_v1_health_get",
         "responses": {
           "200": {
@@ -59,19 +59,65 @@
           {
             "name": "code",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Code"
             }
           },
           {
             "name": "state",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "State"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Description"
             }
           }
         ],
@@ -118,6 +164,30 @@
           }
         }
       },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Delete My Account",
+        "description": "Permanently delete the authenticated user and all owned data.",
+        "operationId": "delete_my_account_api_v1_auth_me_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Delete My Account Api V1 Auth Me Delete"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "auth"
@@ -152,6 +222,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/export": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Export My Data",
+        "description": "Export all user-owned projects, tasks, milestones, and goals (without tokens/secrets).",
+        "operationId": "export_my_data_api_v1_auth_export_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Export My Data Api V1 Auth Export Get"
                 }
               }
             }
@@ -200,6 +294,30 @@
                   },
                   "type": "object",
                   "title": "Response Logout Api V1 Auth Logout Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout-all": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout All Sessions",
+        "description": "Revoke all active sessions for the current user across every device.",
+        "operationId": "logout_all_sessions_api_v1_auth_logout_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Logout All Sessions Api V1 Auth Logout All Post"
                 }
               }
             }
@@ -484,6 +602,60 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/repos/{repo_id}/webhook": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Configure Repo Webhook",
+        "description": "Generate a per-repo webhook secret and attempt GitHub webhook registration.",
+        "operationId": "configure_repo_webhook_api_v1_projects__project_id__repos__repo_id__webhook_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Repo Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoWebhookSetupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/repos/{repo_id}": {
       "delete": {
         "tags": [
@@ -537,8 +709,72 @@
           "projects"
         ],
         "summary": "Sync Project Commits",
-        "description": "Fetch the full GitHub history of linked repos, match commits against open tasks,\nthen import remaining commits as done tasks and merge commits as milestones.",
+        "description": "Sync GitHub repo commits inline or asynchronously via QStash / background task.",
         "operationId": "sync_project_commits_api_v1_projects__project_id__sync_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "background",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Background"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Full"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSyncResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/sync-jobs": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Sync Jobs",
+        "description": "List recent repository sync jobs for an owned project.",
+        "operationId": "list_project_sync_jobs_api_v1_projects__project_id__sync_jobs_get",
         "parameters": [
           {
             "name": "project_id",
@@ -557,7 +793,65 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectSyncResponse"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SyncJobRead"
+                  },
+                  "title": "Response List Project Sync Jobs Api V1 Projects  Project Id  Sync Jobs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/sync-jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Project Sync Job",
+        "description": "Fetch the status of a specific project sync job.",
+        "operationId": "get_project_sync_job_api_v1_projects__project_id__sync_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJobRead"
                 }
               }
             }
@@ -1266,7 +1560,7 @@
           "webhooks"
         ],
         "summary": "Github Webhook",
-        "description": "Ingest signed GitHub webhook events and trigger commit-to-task matching.",
+        "description": "Ingest signed GitHub webhook events (global or per-repo secret) and match commits.",
         "operationId": "github_webhook_api_v1_webhooks_github_post",
         "parameters": [
           {
@@ -1301,11 +1595,7 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Github Webhook Api V1 Webhooks Github Post"
-                }
+                "schema": {}
               }
             }
           },
@@ -1401,6 +1691,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/sync-jobs/{job_id}/run": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Run Sync Job Worker",
+        "description": "Execute a queued sync job from QStash or internal worker trigger.",
+        "operationId": "run_sync_job_worker_api_v1_internal_sync_jobs__job_id__run_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Run Sync Job Worker Api V1 Internal Sync Jobs  Job Id  Run Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/webhooks/github/process": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Process Queued Webhook",
+        "description": "Process a queued GitHub webhook payload delivered by QStash.",
+        "operationId": "process_queued_webhook_api_v1_internal_webhooks_github_process_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Process Queued Webhook Api V1 Internal Webhooks Github Process Post"
                 }
               }
             }
@@ -2401,6 +2761,11 @@
           "service": {
             "type": "string",
             "title": "Service"
+          },
+          "database": {
+            "type": "string",
+            "title": "Database",
+            "default": "ok"
           }
         },
         "type": "object",
@@ -2431,6 +2796,27 @@
           "gemini_model": {
             "type": "string",
             "title": "Gemini Model"
+          },
+          "github_app_install_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github App Install Url"
+          },
+          "qstash_configured": {
+            "type": "boolean",
+            "title": "Qstash Configured",
+            "default": false
+          },
+          "rate_limit_backend": {
+            "type": "string",
+            "title": "Rate Limit Backend",
+            "default": "memory"
           }
         },
         "type": "object",
@@ -2844,6 +3230,22 @@
               }
             ],
             "title": "Last Synced At"
+          },
+          "webhook_configured": {
+            "type": "boolean",
+            "title": "Webhook Configured",
+            "default": false
+          },
+          "github_webhook_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Webhook Id"
           }
         },
         "type": "object",
@@ -2865,15 +3267,18 @@
           },
           "commits_ingested": {
             "type": "integer",
-            "title": "Commits Ingested"
+            "title": "Commits Ingested",
+            "default": 0
           },
           "tasks_auto_completed": {
             "type": "integer",
-            "title": "Tasks Auto Completed"
+            "title": "Tasks Auto Completed",
+            "default": 0
           },
           "suggestions_created": {
             "type": "integer",
-            "title": "Suggestions Created"
+            "title": "Suggestions Created",
+            "default": 0
           },
           "tasks_imported": {
             "type": "integer",
@@ -2884,14 +3289,28 @@
             "type": "integer",
             "title": "Milestones Created",
             "default": 0
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "completed"
           }
         },
         "type": "object",
         "required": [
-          "project_id",
-          "commits_ingested",
-          "tasks_auto_completed",
-          "suggestions_created"
+          "project_id"
         ],
         "title": "ProjectSyncResponse"
       },
@@ -3225,6 +3644,142 @@
           "priority"
         ],
         "title": "PublicTaskRead"
+      },
+      "RepoWebhookSetupResponse": {
+        "properties": {
+          "repo_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Repo Id"
+          },
+          "webhook_url": {
+            "type": "string",
+            "title": "Webhook Url"
+          },
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          },
+          "auto_registered": {
+            "type": "boolean",
+            "title": "Auto Registered"
+          },
+          "github_webhook_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Webhook Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "repo_id",
+          "webhook_url",
+          "secret",
+          "auto_registered"
+        ],
+        "title": "RepoWebhookSetupResponse"
+      },
+      "SyncJobRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "commits_ingested": {
+            "type": "integer",
+            "title": "Commits Ingested"
+          },
+          "tasks_auto_completed": {
+            "type": "integer",
+            "title": "Tasks Auto Completed"
+          },
+          "suggestions_created": {
+            "type": "integer",
+            "title": "Suggestions Created"
+          },
+          "tasks_imported": {
+            "type": "integer",
+            "title": "Tasks Imported"
+          },
+          "milestones_created": {
+            "type": "integer",
+            "title": "Milestones Created"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "status",
+          "mode",
+          "commits_ingested",
+          "tasks_auto_completed",
+          "suggestions_created",
+          "tasks_imported",
+          "milestones_created",
+          "created_at"
+        ],
+        "title": "SyncJobRead"
       },
       "TaskCommitLinkRead": {
         "properties": {
