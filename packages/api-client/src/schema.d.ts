@@ -614,9 +614,9 @@ export interface components {
             /** Files Changed */
             files_changed: string[];
             /** Additions */
-            additions: number;
+            additions?: number | null;
             /** Deletions */
-            deletions: number;
+            deletions?: number | null;
             /**
              * Is Merge
              * @default false
@@ -648,9 +648,9 @@ export interface components {
             /** Files Changed */
             files_changed: string[];
             /** Additions */
-            additions: number;
+            additions?: number | null;
             /** Deletions */
-            deletions: number;
+            deletions?: number | null;
             /**
              * Is Merge
              * @default false
@@ -1045,6 +1045,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Commit Event Id */
+            commit_event_id?: string | null;
             /** Title */
             title: string;
             /** Description */
@@ -2417,7 +2419,9 @@ export interface operations {
     };
     get_dashboard_api_v1_dashboard_get: {
         parameters: {
-            query?: never;
+            query?: {
+                local_date?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2431,6 +2435,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

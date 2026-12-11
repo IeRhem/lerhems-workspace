@@ -49,6 +49,13 @@ import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { projectFormSchema, type ProjectFormValues } from "@/lib/schemas"
 
+const DEFAULT_PROJECT_FORM_VALUES: ProjectFormValues = {
+  name: "",
+  key_prefix: "",
+  description: "",
+  selected_repo_id: "none",
+}
+
 function deriveKeyPrefix(fullName: string): string {
   const shortName = fullName.split("/").pop() ?? fullName
   const alphaNum = shortName.replace(/[^A-Za-z0-9]/g, "").toUpperCase()
@@ -59,20 +66,29 @@ function deriveKeyPrefix(fullName: string): string {
 export default function ProjectsPage() {
   const queryClient = useQueryClient()
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
+  const [pendingCreatedProjectId, setPendingCreatedProjectId] = React.useState<string | null>(null)
   const [repoSearch, setRepoSearch] = React.useState("")
   const [syncMessage, setSyncMessage] = React.useState<string | null>(null)
-  const [syncingId, setSyncingId] = React.useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
+  const [syncingIds, setSyncingIds] = React.useState<Set<string>>(() => new Set())
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null)
 
   const form = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
-    defaultValues: {
-      name: "",
-      key_prefix: "",
-      description: "",
-      selected_repo_id: "none",
-    },
+    defaultValues: DEFAULT_PROJECT_FORM_VALUES,
   })
+
+  const closeCreateDialog = React.useCallback(() => {
+    setCreateDialogOpen(false)
+    setPendingCreatedProjectId(null)
+    form.reset(DEFAULT_PROJECT_FORM_VALUES)
+  }, [form])
+
+  const openBlankCreateDialog = React.useCallback(() => {
+    setPendingCreatedProjectId(null)
+    form.reset(DEFAULT_PROJECT_FORM_VALUES)
+    setCreateDialogOpen(true)
+  }, [form])
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -124,6 +140,7 @@ export default function ProjectsPage() {
 
   function openCreateWithRepo(repo: components["schemas"]["GitHubRepoOption"]) {
     const shortName = repo.full_name.split("/").pop() ?? repo.full_name
+    setPendingCreatedProjectId(null)
     form.reset({
       name: shortName,
       key_prefix: deriveKeyPrefix(repo.full_name),
@@ -142,72 +159,116 @@ export default function ProjectsPage() {
   }, [availableReposQuery.data])
 
   async function handleCreateProject(values: ProjectFormValues) {
-    const { data: created, error } = await apiClient.POST("/api/v1/projects", {
-      body: {
-        name: values.name.trim(),
-        key_prefix: values.key_prefix.trim().toUpperCase(),
-        description: values.description.trim() || null,
-        accent_color: "#84cc16",
-        status: "active",
-        is_public: false,
-      },
-    })
-    if (error || !created) {
-      form.setError("root", {
-        message: "Could not create project. Make sure the key prefix is unique.",
+    let targetProjectId = pendingCreatedProjectId
+
+    if (!targetProjectId) {
+      const { data: created, error, response } = await apiClient.POST("/api/v1/projects", {
+        body: {
+          name: values.name.trim(),
+          key_prefix: values.key_prefix.trim().toUpperCase(),
+          description: values.description.trim() || null,
+          accent_color: "#84cc16",
+          status: "active",
+          is_public: false,
+        },
       })
-      return
+      if (error || !created || !response.ok) {
+        form.setError("root", {
+          message: "Could not create project. Make sure the key prefix is unique.",
+        })
+        return
+      }
+      targetProjectId = created.id
     }
 
     if (values.selected_repo_id !== "none") {
       const chosenRepo = (availableReposQuery.data ?? []).find(
         (repo) => String(repo.github_repo_id) === values.selected_repo_id
       )
-      if (chosenRepo) {
-        await apiClient.POST("/api/v1/projects/{project_id}/repos", {
-          params: { path: { project_id: created.id } },
+      if (!chosenRepo) {
+        setPendingCreatedProjectId(targetProjectId)
+        await queryClient.invalidateQueries({ queryKey: ["projects"] })
+        await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+        form.setError("root", {
+          message:
+            "Project was created, but the selected GitHub repository is not loaded. Refresh or select Link later (none).",
+        })
+        return
+      }
+
+      const { error: attachError, response: attachResponse } = await apiClient.POST(
+        "/api/v1/projects/{project_id}/repos",
+        {
+          params: { path: { project_id: targetProjectId } },
           body: {
             github_repo_id: chosenRepo.github_repo_id,
             full_name: chosenRepo.full_name,
             default_branch: chosenRepo.default_branch,
           },
+        }
+      )
+      if (attachError || !attachResponse.ok) {
+        setPendingCreatedProjectId(targetProjectId)
+        await queryClient.invalidateQueries({ queryKey: ["projects"] })
+        await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+        form.setError("root", {
+          message:
+            "Project was created, but linking the GitHub repository failed. Click Retry Attachment or choose Link later (none).",
         })
+        return
       }
     }
 
-    form.reset()
-    setCreateDialogOpen(false)
+    closeCreateDialog()
     await queryClient.invalidateQueries({ queryKey: ["projects"] })
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
   }
 
   async function handleSync(projectId: string) {
     setSyncMessage(null)
-    setSyncingId(projectId)
+    setErrorMessage(null)
+    setSyncingIds((prev) => {
+      const next = new Set(prev)
+      next.add(projectId)
+      return next
+    })
     try {
-      const { data, error } = await apiClient.POST("/api/v1/projects/{project_id}/sync", {
+      const { data, error, response } = await apiClient.POST("/api/v1/projects/{project_id}/sync", {
         params: { path: { project_id: projectId } },
       })
-      if (error) {
-        setSyncMessage("Sync failed — ensure GitHub is connected and a repo is linked.")
+      if (error || !response.ok) {
+        setErrorMessage("Sync failed — ensure GitHub is connected and a repo is linked.")
         return
       }
       if (data) {
         setSyncMessage(
-          `Synced ${data.commits_ingested} commits · ${data.tasks_auto_completed} auto-completed · ${data.suggestions_created} AI suggestions.`
+          `Synced ${data.commits_ingested} new commits · ${data.tasks_imported} done tasks imported · ${data.milestones_created} milestones from merges · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`
         )
         await queryClient.invalidateQueries({ queryKey: ["projects"] })
         await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
       }
     } finally {
-      setSyncingId(null)
+      setSyncingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(projectId)
+        return next
+      })
     }
   }
 
   async function handleDelete(projectId: string) {
-    await apiClient.DELETE("/api/v1/projects/{project_id}", {
+    setErrorMessage(null)
+    const { error, response } = await apiClient.DELETE("/api/v1/projects/{project_id}", {
       params: { path: { project_id: projectId } },
     })
+    if (error || !response.ok) {
+      setErrorMessage(
+        response.status === 401
+          ? "Delete failed — your session expired. Please sign in with GitHub and retry."
+          : "Could not delete project. Please retry."
+      )
+      return
+    }
     setConfirmDeleteId(null)
     await queryClient.invalidateQueries({ queryKey: ["projects"] })
     await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
@@ -225,16 +286,19 @@ export default function ProjectsPage() {
             </p>
           </div>
           {isAuthenticated ? (
-            <Button size="lg" className="rounded-full" onClick={() => setCreateDialogOpen(true)}>
+            <Button size="lg" className="rounded-full" onClick={openBlankCreateDialog}>
               <PlusIcon />
               New Project
             </Button>
           ) : (
-            <a href="/api/v1/auth/github/login">
-              <Button size="lg" className="rounded-full">
-                Login with GitHub to Manage Projects
-              </Button>
-            </a>
+            <Button
+              size="lg"
+              nativeButton={false}
+              render={<a href="/api/v1/auth/github/login" />}
+              className="rounded-full"
+            >
+              Login with GitHub to Manage Projects
+            </Button>
           )}
         </div>
 
@@ -244,20 +308,30 @@ export default function ProjectsPage() {
           </Card>
         )}
 
+        {errorMessage && (
+          <Card className="border-destructive/30 bg-destructive/10 text-destructive rounded-xl px-4 py-2.5">
+            <p className="text-xs font-medium">{errorMessage}</p>
+          </Card>
+        )}
+
         {isAuthenticated ? (
           <>
             <Dialog
               open={createDialogOpen}
               onOpenChange={(open) => {
-                setCreateDialogOpen(open)
-                if (!open) form.reset()
+                if (open) setCreateDialogOpen(true)
+                else closeCreateDialog()
               }}
             >
               <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
-                  <DialogTitle>New Project</DialogTitle>
+                  <DialogTitle>
+                    {pendingCreatedProjectId ? "Attach Repository to Project" : "New Project"}
+                  </DialogTitle>
                   <DialogDescription>
-                    Create a project and optionally link a GitHub repository for commit tracking.
+                    {pendingCreatedProjectId
+                      ? "Your project was created. Retry attaching a GitHub repository or choose Link later (none) to finish."
+                      : "Create a project and optionally link a GitHub repository for commit tracking."}
                   </DialogDescription>
                 </DialogHeader>
 
@@ -278,6 +352,7 @@ export default function ProjectsPage() {
                               {...field}
                               id="project-name"
                               autoFocus
+                              disabled={Boolean(pendingCreatedProjectId)}
                               aria-invalid={fieldState.invalid}
                               placeholder="e.g. API v2"
                               className="h-9 rounded-xl"
@@ -297,6 +372,7 @@ export default function ProjectsPage() {
                               {...field}
                               id="project-key-prefix"
                               maxLength={12}
+                              disabled={Boolean(pendingCreatedProjectId)}
                               aria-invalid={fieldState.invalid}
                               onChange={(e) => field.onChange(e.target.value.toUpperCase())}
                               placeholder="e.g. API"
@@ -319,6 +395,7 @@ export default function ProjectsPage() {
                           <Input
                             {...field}
                             id="project-description"
+                            disabled={Boolean(pendingCreatedProjectId)}
                             aria-invalid={fieldState.invalid}
                             placeholder="Short description of this project"
                             className="h-9 rounded-xl"
@@ -338,16 +415,15 @@ export default function ProjectsPage() {
                               GitHub repository (optional)
                             </FieldLabel>
                             {availableReposQuery.isError && (
-                              <a href="/api/v1/auth/github/login">
-                                <Button
-                                  type="button"
-                                  size="lg"
-                                  variant="outline"
-                                  className="rounded-full"
-                                >
-                                  Reconnect GitHub
-                                </Button>
-                              </a>
+                              <Button
+                                size="lg"
+                                variant="outline"
+                                nativeButton={false}
+                                render={<a href="/api/v1/auth/github/login" />}
+                                className="rounded-full"
+                              >
+                                Reconnect GitHub
+                              </Button>
                             )}
                           </div>
                           <Select
@@ -405,7 +481,7 @@ export default function ProjectsPage() {
                       size="lg"
                       variant="outline"
                       className="rounded-xl"
-                      onClick={() => setCreateDialogOpen(false)}
+                      onClick={closeCreateDialog}
                     >
                       Cancel
                     </Button>
@@ -416,14 +492,45 @@ export default function ProjectsPage() {
                       className="rounded-xl"
                     >
                       <PlusIcon />
-                      {form.formState.isSubmitting ? "Creating..." : "Create Project"}
+                      {form.formState.isSubmitting
+                        ? pendingCreatedProjectId
+                          ? "Linking..."
+                          : "Creating..."
+                        : pendingCreatedProjectId
+                          ? "Retry Attachment"
+                          : "Create Project"}
                     </Button>
                   </DialogFooter>
                 </form>
               </DialogContent>
             </Dialog>
 
-            {(projectsQuery.data ?? []).length === 0 ? (
+            {projectsQuery.isLoading ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                Loading projects...
+              </Card>
+            ) : projectsQuery.isError ? (
+              <Card className="border-destructive/30 bg-destructive/5 flex-wrap items-center justify-between gap-3 rounded-2xl p-6 sm:flex-row">
+                <div>
+                  <CardTitle className="text-destructive text-sm">
+                    Could not load projects
+                  </CardTitle>
+                  <CardDescription className="mt-1">
+                    Check your connection or session and try again.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => projectsQuery.refetch()}
+                >
+                  <RefreshIcon />
+                  Retry
+                </Button>
+              </Card>
+            ) : (projectsQuery.data ?? []).length === 0 ? (
               <Card className="rounded-2xl p-6">
                 <CardTitle>No projects yet</CardTitle>
                 <CardDescription className="mt-1">
@@ -433,111 +540,123 @@ export default function ProjectsPage() {
               </Card>
             ) : (
               <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {(projectsQuery.data ?? []).map((project) => (
-                  <Card key={project.id} className="justify-between rounded-2xl py-4">
-                    <CardHeader>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="secondary" className="font-mono font-semibold">
-                          {project.key_prefix}
-                        </Badge>
-                        {project.is_public && (
-                          <Badge
-                            variant="outline"
-                            className="border-sky-500/30 bg-sky-500/10 text-sky-400"
-                          >
-                            Public
+                {(projectsQuery.data ?? []).map((project) => {
+                  const isProjectSyncing = syncingIds.has(project.id)
+                  return (
+                    <Card key={project.id} className="justify-between rounded-2xl py-4">
+                      <CardHeader>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="secondary" className="font-mono font-semibold">
+                            {project.key_prefix}
                           </Badge>
-                        )}
-                      </div>
-                      <CardAction>
-                        <Badge variant="outline" className="capitalize">
-                          {project.status}
-                        </Badge>
-                      </CardAction>
-                      <CardTitle className="mt-1 text-base font-semibold">
-                        <Link href={`/projects/${project.id}`} className="hover:underline">
-                          {project.name}
-                        </Link>
-                      </CardTitle>
-                      {project.description && (
-                        <CardDescription className="line-clamp-2">
-                          {project.description}
-                        </CardDescription>
-                      )}
-                    </CardHeader>
-
-                    <CardContent className="space-y-3">
-                      {project.repos.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {project.repos.map((repo) => (
-                            <Badge key={repo.id} variant="outline" className="font-mono text-[10px]">
-                              {repo.full_name}
+                          {project.is_public && (
+                            <Badge
+                              variant="outline"
+                              className="border-sky-500/30 bg-sky-500/10 text-sky-400"
+                            >
+                              Public
                             </Badge>
-                          ))}
+                          )}
                         </div>
-                      )}
+                        <CardAction>
+                          <Badge variant="outline" className="capitalize">
+                            {project.status}
+                          </Badge>
+                        </CardAction>
+                        <CardTitle className="mt-1 text-base font-semibold">
+                          <Link href={`/projects/${project.id}`} className="hover:underline">
+                            {project.name}
+                          </Link>
+                        </CardTitle>
+                        {project.description && (
+                          <CardDescription className="line-clamp-2">
+                            {project.description}
+                          </CardDescription>
+                        )}
+                      </CardHeader>
 
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">
-                            {project.completed_tasks}/{project.total_tasks} tasks
-                          </span>
-                          <span className="font-mono font-medium">{project.progress_percent}%</span>
+                      <CardContent className="space-y-3">
+                        {project.repos.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {project.repos.map((repo) => (
+                              <Badge
+                                key={repo.id}
+                                variant="outline"
+                                className="font-mono text-[10px]"
+                              >
+                                {repo.full_name}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground">
+                              {project.completed_tasks}/{project.total_tasks} tasks
+                            </span>
+                            <span className="font-mono font-medium">
+                              {project.progress_percent}%
+                            </span>
+                          </div>
+                          <Progress value={project.progress_percent} />
                         </div>
-                        <Progress value={project.progress_percent} />
-                      </div>
-                    </CardContent>
+                      </CardContent>
 
-                    <CardFooter className="justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <Link href={`/projects/${project.id}`}>
-                          <Button size="lg" className="rounded-full">
+                      <CardFooter className="justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="lg"
+                            nativeButton={false}
+                            render={<Link href={`/projects/${project.id}`} />}
+                            className="rounded-full"
+                          >
                             Open
                             <ArrowRightIcon />
                           </Button>
-                        </Link>
-                        <Button
-                          size="lg"
-                          variant="outline"
-                          className="rounded-full"
-                          disabled={syncingId === project.id}
-                          onClick={() => handleSync(project.id)}
-                        >
-                          <RefreshIcon />
-                          {syncingId === project.id ? "Syncing..." : "Sync Commits"}
-                        </Button>
-                      </div>
-
-                      {confirmDeleteId === project.id ? (
-                        <div className="flex items-center gap-1">
                           <Button
                             size="lg"
-                            variant="destructive"
-                            onClick={() => handleDelete(project.id)}
+                            variant="outline"
+                            className="rounded-full"
+                            disabled={isProjectSyncing}
+                            onClick={() => handleSync(project.id)}
                           >
-                            Confirm
+                            <RefreshIcon />
+                            {isProjectSyncing ? "Syncing..." : "Sync Commits"}
                           </Button>
+                        </div>
+
+                        {confirmDeleteId === project.id ? (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="lg"
+                              variant="destructive"
+                              onClick={() => handleDelete(project.id)}
+                            >
+                              Confirm
+                            </Button>
+                            <Button
+                              size="lg"
+                              variant="ghost"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
                           <Button
                             size="lg"
                             variant="ghost"
-                            onClick={() => setConfirmDeleteId(null)}
+                            onClick={() => setConfirmDeleteId(project.id)}
                           >
-                            Cancel
+                            <TrashIcon />
+                            Delete
                           </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          size="lg"
-                          variant="ghost"
-                          onClick={() => setConfirmDeleteId(project.id)}
-                        >
-                          <TrashIcon />
-                          Delete
-                        </Button>
-                      )}
-                    </CardFooter>
-                  </Card>
-                ))}
+                        )}
+                      </CardFooter>
+                    </Card>
+                  )
+                })}
               </div>
             )}
 
@@ -590,11 +709,14 @@ export default function ProjectsPage() {
                       Could not load GitHub repositories — your GitHub token may have expired or
                       need re-authorization.
                     </p>
-                    <a href="/api/v1/auth/github/login">
-                      <Button type="button" size="lg" className="rounded-full">
-                        Reconnect GitHub
-                      </Button>
-                    </a>
+                    <Button
+                      size="lg"
+                      nativeButton={false}
+                      render={<a href="/api/v1/auth/github/login" />}
+                      className="rounded-full"
+                    >
+                      Reconnect GitHub
+                    </Button>
                   </div>
                 ) : filteredRepos.length === 0 ? (
                   <p className="text-muted-foreground text-xs">

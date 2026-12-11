@@ -63,9 +63,22 @@ type MilestoneRead = components["schemas"]["ProjectMilestoneRead"]
 type ProjectTab = "tasks" | "milestones" | "commits"
 
 const PROJECT_TABS: readonly ProjectTab[] = ["tasks", "milestones", "commits"]
+const RECENT_COMMITS_LIMIT = 1000
 
 function isProjectTab(value: unknown): value is ProjectTab {
   return typeof value === "string" && (PROJECT_TABS as readonly string[]).includes(value)
+}
+
+function createHttpError(message: string, status: number): Error & { status: number } {
+  return Object.assign(new Error(message), { status })
+}
+
+const DEFAULT_TASK_FORM_VALUES: ProjectTaskFormValues = {
+  title: "",
+  description: "",
+  priority: "medium",
+  due_date: "",
+  linked_goal_id: "none",
 }
 
 const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
@@ -94,21 +107,27 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const [activeTab, setActiveTab] = React.useState<ProjectTab>("tasks")
   const [statusFilter, setStatusFilter] = React.useState<"all" | TaskStatus>("all")
   const [showRepoPicker, setShowRepoPicker] = React.useState(false)
+  const [repoAttachError, setRepoAttachError] = React.useState<string | null>(null)
+  const [confirmUnlinkRepo, setConfirmUnlinkRepo] = React.useState<{
+    id: string
+    fullName: string
+  } | null>(null)
+  const [unlinking, setUnlinking] = React.useState(false)
+  const [unlinkError, setUnlinkError] = React.useState<string | null>(null)
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false)
   const [repoSearch, setRepoSearch] = React.useState("")
   const [syncing, setSyncing] = React.useState(false)
-  const [banner, setBanner] = React.useState<string | null>(null)
+  const [banner, setBanner] = React.useState<{ tone: "info" | "error"; text: string } | null>(null)
 
   const taskForm = useForm<ProjectTaskFormValues>({
     resolver: zodResolver(projectTaskFormSchema),
-    defaultValues: {
-      title: "",
-      description: "",
-      priority: "medium",
-      due_date: "",
-      linked_goal_id: "none",
-    },
+    defaultValues: DEFAULT_TASK_FORM_VALUES,
   })
+
+  const closeTaskDialog = React.useCallback(() => {
+    setTaskDialogOpen(false)
+    taskForm.reset(DEFAULT_TASK_FORM_VALUES)
+  }, [taskForm])
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -124,47 +143,69 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
     enabled: isAuthenticated,
+    retry: (failureCount, err) => {
+      const status = (err as { status?: number })?.status
+      if (status === 404 || status === 401) return false
+      return failureCount < 2
+    },
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/projects/{project_id}", {
+      const { data, error, response } = await apiClient.GET("/api/v1/projects/{project_id}", {
         params: { path: { project_id: projectId } },
       })
-      if (error) throw error
+      if (error || !response.ok) {
+        throw createHttpError("Failed to fetch project", response.status)
+      }
       return data
     },
   })
 
   const tasksQuery = useQuery({
     queryKey: ["project-tasks", projectId],
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(projectQuery.data),
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/projects/{project_id}/tasks", {
+      const { data, error, response } = await apiClient.GET("/api/v1/projects/{project_id}/tasks", {
         params: { path: { project_id: projectId } },
       })
-      if (error) throw error
+      if (error || !response.ok) {
+        throw createHttpError("Failed to fetch tasks", response.status)
+      }
       return data
     },
   })
 
   const commitsQuery = useQuery({
     queryKey: ["project-commits", projectId],
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(projectQuery.data),
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/projects/{project_id}/commits", {
-        params: { path: { project_id: projectId } },
-      })
-      if (error) throw error
+      const { data, error, response } = await apiClient.GET(
+        "/api/v1/projects/{project_id}/commits",
+        {
+          params: {
+            path: { project_id: projectId },
+            query: { limit: RECENT_COMMITS_LIMIT },
+          },
+        }
+      )
+      if (error || !response.ok) {
+        throw createHttpError("Failed to fetch commits", response.status)
+      }
       return data
     },
   })
 
   const milestonesQuery = useQuery({
     queryKey: ["project-milestones", projectId],
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(projectQuery.data),
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/projects/{project_id}/milestones", {
-        params: { path: { project_id: projectId } },
-      })
-      if (error) throw error
+      const { data, error, response } = await apiClient.GET(
+        "/api/v1/projects/{project_id}/milestones",
+        {
+          params: { path: { project_id: projectId } },
+        }
+      )
+      if (error || !response.ok) {
+        throw createHttpError("Failed to fetch milestones", response.status)
+      }
       return data
     },
   })
@@ -201,15 +242,29 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   }
 
   async function handleProjectPatch(patch: { status?: ProjectStatus; is_public?: boolean }) {
-    await apiClient.PATCH("/api/v1/projects/{project_id}", {
+    const { error, response } = await apiClient.PATCH("/api/v1/projects/{project_id}", {
       params: { path: { project_id: projectId } },
       body: patch,
     })
+    if (error || !response.ok) {
+      setBanner({
+        tone: "error",
+        text:
+          response.status === 401
+            ? "Could not update project settings — your session expired. Please sign in with GitHub and retry."
+            : "Could not update project settings. Please retry.",
+      })
+      await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
+      await queryClient.invalidateQueries({ queryKey: ["project", projectId] })
+      return
+    }
+    setBanner(null)
     await refreshProjectData()
   }
 
   async function handleAttachRepo(repo: components["schemas"]["GitHubRepoOption"]) {
-    await apiClient.POST("/api/v1/projects/{project_id}/repos", {
+    setRepoAttachError(null)
+    const { error, response } = await apiClient.POST("/api/v1/projects/{project_id}/repos", {
       params: { path: { project_id: projectId } },
       body: {
         github_repo_id: repo.github_repo_id,
@@ -217,33 +272,71 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         default_branch: repo.default_branch,
       },
     })
-    setBanner(`Linked repository ${repo.full_name}. Click "Sync Commits" to import its history.`)
+    if (error || !response.ok) {
+      setRepoAttachError(
+        response.status === 401
+          ? "Session expired — please sign in or reconnect GitHub and retry."
+          : `Could not attach ${repo.full_name}. Please retry.`
+      )
+      return
+    }
+    setBanner({
+      tone: "info",
+      text: `Linked repository ${repo.full_name}. Click "Sync Commits" to import its history.`,
+    })
     await refreshProjectData()
   }
 
-  async function handleUnlinkRepo(repoId: string, fullName: string) {
-    await apiClient.DELETE("/api/v1/projects/{project_id}/repos/{repo_id}", {
-      params: { path: { project_id: projectId, repo_id: repoId } },
-    })
-    setBanner(`Unlinked repository ${fullName}.`)
-    await refreshProjectData()
+  async function handleConfirmUnlinkRepo() {
+    if (!confirmUnlinkRepo) return
+    setUnlinking(true)
+    setUnlinkError(null)
+    try {
+      const { error, response } = await apiClient.DELETE(
+        "/api/v1/projects/{project_id}/repos/{repo_id}",
+        {
+          params: { path: { project_id: projectId, repo_id: confirmUnlinkRepo.id } },
+        }
+      )
+      if (error || !response.ok) {
+        setUnlinkError(
+          response.status === 401
+            ? "Session expired — please sign in with GitHub and retry unlinking."
+            : `Could not unlink ${confirmUnlinkRepo.fullName}. Please retry.`
+        )
+        return
+      }
+      const unlinkedName = confirmUnlinkRepo.fullName
+      setConfirmUnlinkRepo(null)
+      setBanner({
+        tone: "info",
+        text: `Unlinked repository ${unlinkedName}.`,
+      })
+      await refreshProjectData()
+    } finally {
+      setUnlinking(false)
+    }
   }
 
   async function handleSyncCommits() {
     setSyncing(true)
     setBanner(null)
     try {
-      const { data, error } = await apiClient.POST("/api/v1/projects/{project_id}/sync", {
+      const { data, error, response } = await apiClient.POST("/api/v1/projects/{project_id}/sync", {
         params: { path: { project_id: projectId } },
       })
-      if (error) {
-        setBanner("Sync failed — check your GitHub connection or repository permissions.")
+      if (error || !response.ok) {
+        setBanner({
+          tone: "error",
+          text: "Sync failed — check your GitHub connection or repository permissions.",
+        })
         return
       }
       if (data) {
-        setBanner(
-          `Synced ${data.commits_ingested} new commits · ${data.tasks_imported} done tasks imported · ${data.milestones_created} milestones from merges · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`
-        )
+        setBanner({
+          tone: "info",
+          text: `Synced ${data.commits_ingested} new commits · ${data.tasks_imported} done tasks imported · ${data.milestones_created} milestones from merges · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`,
+        })
         await refreshProjectData()
       }
     } finally {
@@ -252,7 +345,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   }
 
   async function handleCreateTask(values: ProjectTaskFormValues) {
-    const { error } = await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
+    const { error, response } = await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
       params: { path: { project_id: projectId } },
       body: {
         title: values.title.trim(),
@@ -263,12 +356,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
       },
     })
-    if (error) {
+    if (error || !response.ok) {
       taskForm.setError("root", { message: "Could not create task. Please try again." })
       return
     }
-    taskForm.reset()
-    setTaskDialogOpen(false)
+    closeTaskDialog()
     await refreshProjectData()
   }
 
@@ -305,10 +397,22 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     [milestones]
   )
 
-  const milestoneByCommitSha = React.useMemo(() => {
+  const milestoneByCommitEventId = React.useMemo(() => {
     const map = new Map<string, MilestoneRead>()
     for (const milestone of milestones) {
-      if (milestone.commit_sha) map.set(milestone.commit_sha, milestone)
+      if (milestone.commit_event_id) {
+        map.set(milestone.commit_event_id, milestone)
+      }
+    }
+    return map
+  }, [milestones])
+
+  const milestoneByFallbackSha = React.useMemo(() => {
+    const map = new Map<string, MilestoneRead>()
+    for (const milestone of milestones) {
+      if (!milestone.commit_event_id && milestone.commit_sha) {
+        map.set(milestone.commit_sha, milestone)
+      }
     }
     return map
   }, [milestones])
@@ -358,16 +462,23 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             session.
           </CardDescription>
           <div className="mt-4 flex gap-2">
-            <a href="/api/v1/auth/github/login">
-              <Button size="lg" className="rounded-full">
-                Login with GitHub
-              </Button>
-            </a>
-            <Link href="/projects">
-              <Button size="lg" variant="outline" className="rounded-full">
-                Back to Projects
-              </Button>
-            </Link>
+            <Button
+              size="lg"
+              nativeButton={false}
+              render={<a href="/api/v1/auth/github/login" />}
+              className="rounded-full"
+            >
+              Login with GitHub
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              nativeButton={false}
+              render={<Link href="/projects" />}
+              className="rounded-full"
+            >
+              Back to Projects
+            </Button>
           </div>
         </Card>
       </WorkspaceShell>
@@ -378,6 +489,60 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     return (
       <WorkspaceShell>
         <Card className="rounded-2xl p-6 text-xs">Loading project...</Card>
+      </WorkspaceShell>
+    )
+  }
+
+  if (projectQuery.isError) {
+    const status = (projectQuery.error as { status?: number })?.status
+    if (status === 404) {
+      return (
+        <WorkspaceShell>
+          <Card className="rounded-2xl p-6">
+            <CardTitle>Project not found</CardTitle>
+            <Link
+              href="/projects"
+              className="text-primary mt-2 inline-flex items-center gap-1 text-xs hover:underline"
+            >
+              <ArrowLeftIcon className="size-3.5" />
+              Return to Projects
+            </Link>
+          </Card>
+        </WorkspaceShell>
+      )
+    }
+    return (
+      <WorkspaceShell>
+        <Card className="border-destructive/30 bg-destructive/5 flex-wrap items-center justify-between gap-3 rounded-2xl p-6 sm:flex-row">
+          <div>
+            <CardTitle className="text-destructive text-sm">Could not load project</CardTitle>
+            <CardDescription className="mt-1">
+              A network or server error prevented loading this project.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="rounded-full"
+              onClick={() => projectQuery.refetch()}
+            >
+              <RefreshIcon />
+              Retry
+            </Button>
+            <Button
+              size="lg"
+              variant="ghost"
+              nativeButton={false}
+              render={<Link href="/projects" />}
+              className="rounded-full"
+            >
+              <ArrowLeftIcon className="size-3.5" />
+              Projects
+            </Button>
+          </div>
+        </Card>
       </WorkspaceShell>
     )
   }
@@ -464,13 +629,21 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 size="lg"
                 variant="outline"
                 className="rounded-xl"
-                onClick={() => setShowRepoPicker(true)}
+                onClick={() => {
+                  setRepoAttachError(null)
+                  setShowRepoPicker(true)
+                }}
               >
                 <LinkIcon />
                 Link GitHub Repo ({project.repos.length})
               </Button>
 
-              <Button size="lg" className="rounded-xl" disabled={syncing} onClick={handleSyncCommits}>
+              <Button
+                size="lg"
+                className="rounded-xl"
+                disabled={syncing}
+                onClick={handleSyncCommits}
+              >
                 <RefreshIcon />
                 {syncing ? "Syncing..." : "Sync Commits"}
               </Button>
@@ -484,38 +657,118 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               </span>
               <span className="font-mono font-medium">{project.progress_percent}%</span>
             </div>
-            <Progress value={project.progress_percent} className="[&_[data-slot=progress-track]]:h-2" />
+            <Progress
+              value={project.progress_percent}
+              className="[&_[data-slot=progress-track]]:h-2"
+            />
           </div>
 
           {project.repos.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="text-muted-foreground text-[11px]">Linked Repos:</span>
               {project.repos.map((repo) => (
-                <Badge key={repo.id} variant="outline" className="gap-1.5 font-mono text-[11px]">
-                  {repo.full_name} ({repo.default_branch})
-                  <button
+                <div
+                  key={repo.id}
+                  className="border-border bg-background inline-flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-3 font-mono text-[11px]"
+                >
+                  <span>
+                    {repo.full_name} ({repo.default_branch})
+                  </span>
+                  <Button
                     type="button"
-                    onClick={() => handleUnlinkRepo(repo.id, repo.full_name)}
-                    className="text-muted-foreground hover:text-destructive ml-1 inline-flex items-center"
+                    size="icon-lg"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive rounded-full"
                     title="Unlink repository"
                     aria-label={`Unlink ${repo.full_name}`}
+                    onClick={() => {
+                      setUnlinkError(null)
+                      setConfirmUnlinkRepo({ id: repo.id, fullName: repo.full_name })
+                    }}
                   >
-                    <CancelIcon className="size-3" />
-                  </button>
-                </Badge>
+                    <CancelIcon className="size-3.5" />
+                  </Button>
+                </div>
               ))}
             </div>
           )}
         </Card>
 
         {banner && (
-          <Card className="bg-primary/10 text-primary rounded-xl px-4 py-2.5 ring-primary/30">
-            <p className="text-xs font-medium">{banner}</p>
+          <Card
+            className={
+              banner.tone === "error"
+                ? "border-destructive/30 bg-destructive/10 text-destructive rounded-xl px-4 py-2.5"
+                : "bg-primary/10 text-primary rounded-xl px-4 py-2.5 ring-primary/30"
+            }
+          >
+            <p className="text-xs font-medium">{banner.text}</p>
           </Card>
         )}
 
+        {/* Unlink Repository Confirmation Dialog */}
+        <Dialog
+          open={Boolean(confirmUnlinkRepo)}
+          onOpenChange={(open) => {
+            if (!open && !unlinking) {
+              setConfirmUnlinkRepo(null)
+              setUnlinkError(null)
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Unlink GitHub Repository?</DialogTitle>
+              <DialogDescription>
+                Unlinking{" "}
+                <span className="text-foreground font-mono font-semibold">
+                  {confirmUnlinkRepo?.fullName}
+                </span>{" "}
+                deletes cached commits and task verification links for this repository, while
+                leaving existing tasks and milestones intact.
+              </DialogDescription>
+            </DialogHeader>
+
+            {unlinkError && (
+              <p className="text-destructive text-xs font-medium">{unlinkError}</p>
+            )}
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                disabled={unlinking}
+                className="rounded-xl"
+                onClick={() => {
+                  setConfirmUnlinkRepo(null)
+                  setUnlinkError(null)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                variant="destructive"
+                disabled={unlinking}
+                className="rounded-xl"
+                onClick={handleConfirmUnlinkRepo}
+              >
+                {unlinking ? "Unlinking..." : "Unlink Repository"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         {/* GitHub Repo Picker Dialog */}
-        <Dialog open={showRepoPicker} onOpenChange={setShowRepoPicker}>
+        <Dialog
+          open={showRepoPicker}
+          onOpenChange={(open) => {
+            setShowRepoPicker(open)
+            if (!open) setRepoAttachError(null)
+          }}
+        >
           <DialogContent className="sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>Attach GitHub Repository</DialogTitle>
@@ -534,13 +787,23 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   className="h-9 flex-1 rounded-xl"
                 />
                 {availableReposQuery.isError && (
-                  <a href="/api/v1/auth/github/login">
-                    <Button type="button" size="lg" variant="outline" className="rounded-full">
-                      Reconnect GitHub
-                    </Button>
-                  </a>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    nativeButton={false}
+                    render={<a href="/api/v1/auth/github/login" />}
+                    className="rounded-full"
+                  >
+                    Reconnect GitHub
+                  </Button>
                 )}
               </div>
+
+              {repoAttachError && (
+                <div className="border-destructive/30 bg-destructive/10 text-destructive rounded-xl border px-3 py-2 text-xs font-medium">
+                  {repoAttachError}
+                </div>
+              )}
 
               {availableReposQuery.isLoading ? (
                 <p className="text-muted-foreground py-4 text-xs">
@@ -551,11 +814,14 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   <p className="text-destructive text-xs">
                     Could not load GitHub repositories — your GitHub session may have expired.
                   </p>
-                  <a href="/api/v1/auth/github/login" className="inline-block">
-                    <Button type="button" size="lg" className="rounded-full">
-                      Reconnect GitHub
-                    </Button>
-                  </a>
+                  <Button
+                    size="lg"
+                    nativeButton={false}
+                    render={<a href="/api/v1/auth/github/login" />}
+                    className="rounded-full"
+                  >
+                    Reconnect GitHub
+                  </Button>
                 </div>
               ) : filteredAvailableRepos.length === 0 ? (
                 <p className="text-muted-foreground py-4 text-xs">
@@ -601,7 +867,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 size="lg"
                 variant="outline"
                 className="rounded-xl"
-                onClick={() => setShowRepoPicker(false)}
+                onClick={() => {
+                  setShowRepoPicker(false)
+                  setRepoAttachError(null)
+                }}
               >
                 Done
               </Button>
@@ -625,7 +894,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 Milestones ({milestones.length})
               </TabsTrigger>
               <TabsTrigger value="commits" className="rounded-full px-4">
-                Commits ({commits.length})
+                Recent Commits ({commits.length >= RECENT_COMMITS_LIMIT ? "1,000+" : commits.length})
               </TabsTrigger>
             </TabsList>
 
@@ -663,8 +932,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           <Dialog
             open={taskDialogOpen}
             onOpenChange={(open) => {
-              setTaskDialogOpen(open)
-              if (!open) taskForm.reset()
+              if (open) setTaskDialogOpen(true)
+              else closeTaskDialog()
             }}
           >
             <DialogContent className="sm:max-w-lg">
@@ -828,7 +1097,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     size="lg"
                     variant="outline"
                     className="rounded-xl"
-                    onClick={() => setTaskDialogOpen(false)}
+                    onClick={closeTaskDialog}
                   >
                     Cancel
                   </Button>
@@ -847,8 +1116,25 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </Dialog>
 
           <TabsContent value="tasks" className="mt-4 space-y-4">
-
-            {filteredTasks.length === 0 ? (
+            {tasksQuery.isLoading ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                Loading tasks...
+              </Card>
+            ) : tasksQuery.isError ? (
+              <Card className="border-destructive/30 bg-destructive/5 flex-wrap items-center justify-between gap-3 rounded-2xl p-6 sm:flex-row">
+                <p className="text-destructive text-xs font-medium">Could not load tasks.</p>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => tasksQuery.refetch()}
+                >
+                  <RefreshIcon />
+                  Retry
+                </Button>
+              </Card>
+            ) : filteredTasks.length === 0 ? (
               <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
                 No tasks match this filter.
               </Card>
@@ -973,7 +1259,28 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </TabsContent>
 
           <TabsContent value="milestones" className="mt-4 space-y-3">
-            {milestones.length === 0 && unreleasedDoneTasks.length === 0 ? (
+            {milestonesQuery.isLoading || tasksQuery.isLoading ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                Loading milestones...
+              </Card>
+            ) : milestonesQuery.isError || tasksQuery.isError ? (
+              <Card className="border-destructive/30 bg-destructive/5 flex-wrap items-center justify-between gap-3 rounded-2xl p-6 sm:flex-row">
+                <p className="text-destructive text-xs font-medium">Could not load milestones.</p>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => {
+                    void milestonesQuery.refetch()
+                    void tasksQuery.refetch()
+                  }}
+                >
+                  <RefreshIcon />
+                  Retry
+                </Button>
+              </Card>
+            ) : milestones.length === 0 && unreleasedDoneTasks.length === 0 ? (
               <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
                 No milestones yet. Every merge commit in a linked repository becomes a milestone
                 when you click &ldquo;Sync Commits&rdquo;.
@@ -988,9 +1295,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     <Card className="gap-3 rounded-2xl p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-sm font-semibold">Since last merge</p>
+                          <p className="text-sm font-semibold">
+                            Completed work without a milestone
+                          </p>
                           <p className="text-muted-foreground text-xs">
-                            Completed work not yet part of a merge milestone
+                            Completed tasks not yet grouped under a merge milestone
                           </p>
                         </div>
                         <Badge variant="secondary" className="font-mono">
@@ -1033,9 +1342,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                                   {milestone.commit_sha.slice(0, 7)}
                                 </a>
                               )}
-                              {milestone.description && milestone.description !== milestone.title && (
-                                <span className="truncate">{milestone.description}</span>
-                              )}
+                              {milestone.description &&
+                                milestone.description !== milestone.title && (
+                                  <span className="truncate">{milestone.description}</span>
+                                )}
                             </div>
                           </div>
                           <Badge
@@ -1062,96 +1372,132 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </TabsContent>
 
           <TabsContent value="commits" className="mt-4 space-y-2.5">
-            {commits.length === 0 ? (
+            {commitsQuery.isLoading ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                Loading recent commits...
+              </Card>
+            ) : commitsQuery.isError ? (
+              <Card className="border-destructive/30 bg-destructive/5 flex-wrap items-center justify-between gap-3 rounded-2xl p-6 sm:flex-row">
+                <p className="text-destructive text-xs font-medium">
+                  Could not load recent commits.
+                </p>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => commitsQuery.refetch()}
+                >
+                  <RefreshIcon />
+                  Retry
+                </Button>
+              </Card>
+            ) : commits.length === 0 ? (
               <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
                 No commits synced yet. Link a GitHub repository above and click &ldquo;Sync
                 Commits&rdquo;.
               </Card>
             ) : (
-              commits.map((commit) => {
-                const milestone = commit.is_merge ? milestoneByCommitSha.get(commit.sha) : undefined
-                const linkedKeys = taskKeysByCommitId.get(commit.id) ?? []
-                return (
-                <Card
-                  key={commit.id}
-                  className={
-                    commit.is_merge
-                      ? "gap-2 rounded-2xl border-amber-500/30 bg-amber-500/5 p-4"
-                      : "gap-2 rounded-2xl p-4"
-                  }
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2">
-                      <Badge
-                        variant="secondary"
-                        className="text-primary font-mono font-semibold"
-                        render={<a href={commit.html_url} target="_blank" rel="noreferrer" />}
-                      >
-                        {commit.sha.slice(0, 7)}
-                      </Badge>
-                      {commit.is_merge ? (
-                        <GitMergeIcon className="size-3.5 text-amber-400" />
-                      ) : (
-                        <GitCommitIcon className="text-muted-foreground size-3.5" />
-                      )}
-                      <span className="font-medium">{commit.author_name}</span>
-                      {commit.branch && (
-                        <Badge variant="outline" className="font-mono text-[11px]">
-                          {commit.branch}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 font-mono text-[11px]">
-                      <span className="text-emerald-400">+{commit.additions}</span>
-                      <span className="text-rose-400">-{commit.deletions}</span>
-                      <span className="text-muted-foreground">
-                        {new Date(commit.committed_at).toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
+              <>
+                {commits.length >= RECENT_COMMITS_LIMIT && (
+                  <Card className="text-muted-foreground rounded-xl px-4 py-2.5 text-xs">
+                    Showing the {RECENT_COMMITS_LIMIT.toLocaleString()} most recent synced commits
+                    across linked repositories.
+                  </Card>
+                )}
+                {commits.map((commit) => {
+                  const milestone = commit.is_merge
+                    ? (milestoneByCommitEventId.get(commit.id) ??
+                      milestoneByFallbackSha.get(commit.sha))
+                    : undefined
+                  const linkedKeys = taskKeysByCommitId.get(commit.id) ?? []
+                  const hasStats = commit.additions != null && commit.deletions != null
+                  return (
+                    <Card
+                      key={commit.id}
+                      className={
+                        commit.is_merge
+                          ? "gap-2 rounded-2xl border-amber-500/30 bg-amber-500/5 p-4"
+                          : "gap-2 rounded-2xl p-4"
+                      }
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="secondary"
+                            className="text-primary font-mono font-semibold"
+                            render={<a href={commit.html_url} target="_blank" rel="noreferrer" />}
+                          >
+                            {commit.sha.slice(0, 7)}
+                          </Badge>
+                          {commit.is_merge ? (
+                            <GitMergeIcon className="size-3.5 text-amber-400" />
+                          ) : (
+                            <GitCommitIcon className="text-muted-foreground size-3.5" />
+                          )}
+                          <span className="font-medium">{commit.author_name}</span>
+                          {commit.branch && (
+                            <Badge variant="outline" className="font-mono text-[11px]">
+                              {commit.branch}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 font-mono text-[11px]">
+                          {hasStats && (
+                            <>
+                              <span className="text-emerald-400">+{commit.additions}</span>
+                              <span className="text-rose-400">-{commit.deletions}</span>
+                            </>
+                          )}
+                          <span className="text-muted-foreground">
+                            {new Date(commit.committed_at).toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
 
-                  <p className="text-sm font-medium">{commit.message.split("\n")[0]}</p>
+                      <p className="text-sm font-medium">{commit.message.split("\n")[0]}</p>
 
-                  {(milestone || linkedKeys.length > 0) && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {milestone && (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-500/30 bg-amber-500/10 text-amber-400"
-                        >
-                          <MilestoneIcon className="size-3" />
-                          Milestone: {milestone.title}
-                        </Badge>
+                      {(milestone || linkedKeys.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {milestone && (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/30 bg-amber-500/10 text-amber-400"
+                            >
+                              <MilestoneIcon className="size-3" />
+                              Milestone: {milestone.title}
+                            </Badge>
+                          )}
+                          {linkedKeys.map((key) => (
+                            <Badge
+                              key={key}
+                              variant="outline"
+                              className="border-emerald-500/30 bg-emerald-500/10 font-mono text-emerald-400"
+                            >
+                              {key}
+                            </Badge>
+                          ))}
+                        </div>
                       )}
-                      {linkedKeys.map((key) => (
-                        <Badge
-                          key={key}
-                          variant="outline"
-                          className="border-emerald-500/30 bg-emerald-500/10 font-mono text-emerald-400"
-                        >
-                          {key}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
 
-                  {commit.files_changed.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {commit.files_changed.slice(0, 6).map((file) => (
-                        <Badge key={file} variant="outline" className="font-mono text-[10px]">
-                          {file}
-                        </Badge>
-                      ))}
-                      {commit.files_changed.length > 6 && (
-                        <span className="text-muted-foreground text-[10px]">
-                          +{commit.files_changed.length - 6} more
-                        </span>
+                      {commit.files_changed.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {commit.files_changed.slice(0, 6).map((file) => (
+                            <Badge key={file} variant="outline" className="font-mono text-[10px]">
+                              {file}
+                            </Badge>
+                          ))}
+                          {commit.files_changed.length > 6 && (
+                            <span className="text-muted-foreground text-[10px]">
+                              +{commit.files_changed.length - 6} more
+                            </span>
+                          )}
+                        </div>
                       )}
-                    </div>
-                  )}
-                </Card>
-                )
-              })
+                    </Card>
+                  )
+                })}
+              </>
             )}
           </TabsContent>
         </Tabs>

@@ -20,6 +20,7 @@ import { Separator } from "@workspace/ui/components/separator"
 
 import { PlusIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
+import { toLocalIsoDate } from "@/lib/dates"
 import { commandQuickCaptureSchema, type CommandQuickCaptureValues } from "@/lib/schemas"
 
 const ROUTES = [
@@ -92,7 +93,7 @@ export function CommandPalette({
 
   async function handleQuickCapture(values: CommandQuickCaptureValues) {
     if (!isAuthenticated) return
-    const today = new Date().toISOString().slice(0, 10)
+    const today = toLocalIsoDate()
     const { error } = await apiClient.POST("/api/v1/goals", {
       body: {
         horizon: "daily",

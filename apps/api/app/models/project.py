@@ -44,6 +44,9 @@ class Project(Base):
     public_slug: Mapped[str | None] = mapped_column(
         String(80), unique=True, index=True, nullable=True
     )
+    next_task_number: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -85,6 +88,7 @@ class ProjectTask(Base):
     """Actionable task inside a project with deterministic key and optional canvas coords."""
 
     __tablename__ = "project_tasks"
+    __table_args__ = (UniqueConstraint("project_id", "task_key", name="uq_project_task_key"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -107,6 +111,8 @@ class ProjectTask(Base):
     milestone_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("project_milestones.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    source_repo_full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_commit_sha: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
     canvas_x: Mapped[float | None] = mapped_column(Float, nullable=True)
     canvas_y: Mapped[float | None] = mapped_column(Float, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -139,8 +145,8 @@ class CommitEvent(Base):
     files_changed: Mapped[list[str]] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), default=list, nullable=False
     )
-    additions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    deletions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    additions: Mapped[int | None] = mapped_column(Integer, default=None, nullable=True)
+    deletions: Mapped[int | None] = mapped_column(Integer, default=None, nullable=True)
     is_merge: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     committed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -194,6 +200,8 @@ class ProjectMilestone(Base):
     title: Mapped[str] = mapped_column(String(240), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(24), default="merge", nullable=False)
+    source_repo_full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_commit_sha: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
     reached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

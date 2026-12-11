@@ -21,6 +21,7 @@ import {
 } from "@/components/icons"
 import { WorkspaceLogo } from "@/components/workspace-logo"
 import { apiClient } from "@/lib/api"
+import { toLocalIsoDate } from "@/lib/dates"
 
 const navItems = [
   { href: "/", label: "Workspace", Icon: GridIcon },
@@ -58,12 +59,15 @@ export function WorkspaceShell({
   })
 
   const isAuthenticated = Boolean(authQuery.data?.authenticated)
+  const localToday = toLocalIsoDate()
 
   const dashboardQuery = useQuery({
-    queryKey: ["dashboard"],
+    queryKey: ["dashboard", localToday],
     enabled: isAuthenticated,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/dashboard")
+      const { data, error } = await apiClient.GET("/api/v1/dashboard", {
+        params: { query: { local_date: localToday } },
+      })
       if (error) throw error
       return data
     },

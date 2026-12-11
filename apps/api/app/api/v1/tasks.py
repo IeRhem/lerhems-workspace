@@ -19,6 +19,7 @@ from app.schemas.task import (
     TaskUpdate,
     VerificationReviewRequest,
 )
+from app.services.commit_import import insert_task_with_unique_key
 
 router = APIRouter(tags=["tasks"])
 
@@ -50,17 +51,6 @@ async def _get_owned_task_or_404(
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return task
-
-
-def _next_task_number(existing_keys: list[str], prefix: str) -> int:
-    highest = 0
-    expected_head = f"{prefix.upper()}-"
-    for key in existing_keys:
-        if key.upper().startswith(expected_head):
-            suffix = key[len(expected_head) :]
-            if suffix.isdigit():
-                highest = max(highest, int(suffix))
-    return highest + 1
 
 
 @router.get("/projects/{project_id}/tasks", response_model=list[TaskRead])
@@ -106,29 +96,27 @@ async def create_project_task(
                 detail="Linked goal not found",
             )
 
-    existing_keys_stmt = select(ProjectTask.task_key).where(ProjectTask.project_id == project.id)
-    existing_keys = list((await db.execute(existing_keys_stmt)).scalars().all())
-    next_num = _next_task_number(existing_keys, project.key_prefix)
-    task_key = f"{project.key_prefix.upper()}-{next_num}"
-
     completed_at = datetime.now(UTC) if payload.status == "done" else None
     completion_source = "manual" if payload.status == "done" else None
 
-    task = ProjectTask(
-        project_id=project.id,
-        task_key=task_key,
-        title=payload.title,
-        description=payload.description,
-        status=payload.status,
-        priority=payload.priority,
-        due_date=payload.due_date,
-        scheduled_start=payload.scheduled_start,
-        scheduled_end=payload.scheduled_end,
-        linked_goal_id=payload.linked_goal_id,
-        completion_source=completion_source,
-        completed_at=completed_at,
+    task = await insert_task_with_unique_key(
+        db,
+        project.id,
+        lambda key: ProjectTask(
+            project_id=project.id,
+            task_key=key,
+            title=payload.title,
+            description=payload.description,
+            status=payload.status,
+            priority=payload.priority,
+            due_date=payload.due_date,
+            scheduled_start=payload.scheduled_start,
+            scheduled_end=payload.scheduled_end,
+            linked_goal_id=payload.linked_goal_id,
+            completion_source=completion_source,
+            completed_at=completed_at,
+        ),
     )
-    db.add(task)
     await db.commit()
     reloaded = await _get_owned_task_or_404(task.id, current_user.id, db)
     return TaskRead.model_validate(reloaded)

@@ -71,6 +71,7 @@ class ProjectSyncResponse(BaseModel):
 class ProjectMilestoneRead(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
+    commit_event_id: uuid.UUID | None = None
     title: str
     description: str | None = None
     source: str

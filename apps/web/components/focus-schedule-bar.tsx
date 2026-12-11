@@ -2,11 +2,12 @@
 
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Button } from "@workspace/ui/components/button"
 
+import { FOCUS_DURATION_SECONDS, useFocusTimer } from "@/components/focus-timer-context"
 import { ArrowUpRightIcon, CalendarIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
-
-const FOCUS_DURATION_SECONDS = 25 * 60
+import { toLocalIsoDate } from "@/lib/dates"
 
 export function FocusScheduleBar({
   isAuthenticated,
@@ -15,32 +16,20 @@ export function FocusScheduleBar({
   isAuthenticated: boolean
   onOpenPalette: () => void
 }) {
-  const [secondsLeft, setSecondsLeft] = React.useState(FOCUS_DURATION_SECONDS)
-  const [running, setRunning] = React.useState(false)
+  const { secondsLeft, running, toggleRunning, resetTimer } = useFocusTimer()
+  const localToday = toLocalIsoDate()
 
   const dashboardQuery = useQuery({
-    queryKey: ["dashboard"],
+    queryKey: ["dashboard", localToday],
     enabled: isAuthenticated,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/dashboard")
+      const { data, error } = await apiClient.GET("/api/v1/dashboard", {
+        params: { query: { local_date: localToday } },
+      })
       if (error) throw error
       return data
     },
   })
-
-  React.useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setRunning(false)
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [running])
 
   const todayLabel = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -74,37 +63,40 @@ export function FocusScheduleBar({
         </span>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
+          <Button
             type="button"
-            onClick={() => setRunning((prev) => !prev)}
-            className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-neutral-950 shadow-xs transition-transform hover:scale-105"
+            size="lg"
+            onClick={toggleRunning}
             title={running ? "Pause focus timer" : "Start 25m focus sprint"}
+            className="rounded-full bg-white px-3 font-mono text-[11px] font-bold text-neutral-950 shadow-xs hover:bg-white/90"
           >
             {mins}:{secs} · {running ? "Pause" : "Focus"}
-          </button>
+          </Button>
           {secondsLeft !== FOCUS_DURATION_SECONDS && (
-            <button
+            <Button
               type="button"
-              onClick={() => {
-                setRunning(false)
-                setSecondsLeft(FOCUS_DURATION_SECONDS)
-              }}
-              className="rounded-full bg-black/15 px-2 py-0.5 text-[10px] font-semibold hover:bg-black/25"
+              size="lg"
+              variant="ghost"
+              onClick={resetTimer}
+              className="rounded-full bg-black/15 px-2.5 text-[11px] font-semibold text-neutral-950 hover:bg-black/25 hover:text-neutral-950"
             >
               Reset
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
-      <button
+      <Button
         type="button"
+        size="icon-lg"
+        variant="outline"
         onClick={onOpenPalette}
         title="Open Command Palette (⌘K)"
-        className="flex size-8 shrink-0 items-center justify-center rounded-full border border-black/15 bg-neutral-50 text-neutral-900 transition-colors hover:bg-neutral-200"
+        aria-label="Open Command Palette"
+        className="shrink-0 rounded-full border-black/15 bg-neutral-50 text-neutral-900 hover:bg-neutral-200 hover:text-neutral-950"
       >
         <ArrowUpRightIcon className="size-3.5" />
-      </button>
+      </Button>
     </div>
   )
 }

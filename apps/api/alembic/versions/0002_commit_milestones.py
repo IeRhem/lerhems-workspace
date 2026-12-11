@@ -45,24 +45,25 @@ def upgrade() -> None:
         unique=False,
     )
 
-    op.add_column("project_tasks", sa.Column("milestone_id", sa.Uuid(), nullable=True))
-    op.create_foreign_key(
-        "fk_project_tasks_milestone_id",
-        "project_tasks",
-        "project_milestones",
-        ["milestone_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-    op.create_index(
-        op.f("ix_project_tasks_milestone_id"), "project_tasks", ["milestone_id"], unique=False
-    )
+    with op.batch_alter_table("project_tasks") as batch_op:
+        batch_op.add_column(sa.Column("milestone_id", sa.Uuid(), nullable=True))
+        batch_op.create_foreign_key(
+            "fk_project_tasks_milestone_id",
+            "project_milestones",
+            ["milestone_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+        batch_op.create_index(
+            op.f("ix_project_tasks_milestone_id"), ["milestone_id"], unique=False
+        )
 
 
 def downgrade() -> None:
-    op.drop_index(op.f("ix_project_tasks_milestone_id"), table_name="project_tasks")
-    op.drop_constraint("fk_project_tasks_milestone_id", "project_tasks", type_="foreignkey")
-    op.drop_column("project_tasks", "milestone_id")
+    with op.batch_alter_table("project_tasks") as batch_op:
+        batch_op.drop_index(op.f("ix_project_tasks_milestone_id"))
+        batch_op.drop_constraint("fk_project_tasks_milestone_id", type_="foreignkey")
+        batch_op.drop_column("milestone_id")
     op.drop_index(op.f("ix_project_milestones_project_id"), table_name="project_milestones")
     op.drop_table("project_milestones")
     op.drop_column("commit_events", "is_merge")

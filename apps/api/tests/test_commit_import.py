@@ -149,3 +149,170 @@ async def test_import_commits_creates_done_tasks_and_merge_milestones(
     commits = commits_resp.json()
     assert len(commits) == 5
     assert [c["is_merge"] for c in commits if c["sha"] == "d" * 40] == [True]
+    assert payload[0]["commit_event_id"] == str(merge1.id)
+
+
+async def test_relink_reconciles_provenance_and_incremental_milestones_and_dismissed_links(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    _, headers = await create_user_with_headers(db_session, github_id=4002, username="relinker")
+    proj_resp = await client.post(
+        "/api/v1/projects", headers=headers, json={"name": "Relink", "key_prefix": "REL"}
+    )
+    project_id = uuid.UUID(proj_resp.json()["id"])
+
+    task_resp = await client.post(
+        f"/api/v1/projects/{project_id}/tasks", headers=headers, json={"title": "Unrelated"}
+    )
+    unrelated_task_id = uuid.UUID(task_resp.json()["id"])
+
+    attach_resp = await client.post(
+        f"/api/v1/projects/{project_id}/repos",
+        headers=headers,
+        json={"github_repo_id": 9901, "full_name": "relinker/app", "default_branch": "main"},
+    )
+    assert attach_resp.status_code in (200, 201)
+    repo_id = uuid.UUID(attach_resp.json()["id"])
+
+    base = datetime(2026, 2, 1, tzinfo=UTC)
+    c1 = CommitEvent(
+        project_repo_id=repo_id,
+        sha="1" * 40,
+        message="feat: step one",
+        author_name="relinker",
+        branch="main",
+        html_url="https://github.com/relinker/app/commit/" + "1" * 40,
+        files_changed=[],
+        is_merge=False,
+        committed_at=base + timedelta(minutes=1),
+    )
+    c2 = CommitEvent(
+        project_repo_id=repo_id,
+        sha="2" * 40,
+        message="feat: step two (had dismissed suggestion)",
+        author_name="relinker",
+        branch="main",
+        html_url="https://github.com/relinker/app/commit/" + "2" * 40,
+        files_changed=[],
+        is_merge=False,
+        committed_at=base + timedelta(minutes=3),
+    )
+    merge_late = CommitEvent(
+        project_repo_id=repo_id,
+        sha="4" * 40,
+        message="Merge pull request #2 from relinker/two\n\nSecond release",
+        author_name="relinker",
+        branch="main",
+        html_url="https://github.com/relinker/app/commit/" + "4" * 40,
+        files_changed=[],
+        is_merge=True,
+        committed_at=base + timedelta(minutes=5),
+    )
+    db_session.add_all([c1, c2, merge_late])
+    await db_session.flush()
+
+    # Dismissed AI suggestion on c2 must NOT prevent standalone commit import.
+    db_session.add(
+        TaskCommitLink(
+            task_id=unrelated_task_id,
+            commit_event_id=c2.id,
+            match_type="ai_suggested",
+            confidence=0.72,
+            status="dismissed",
+        )
+    )
+    await db_session.flush()
+
+    project = await _load_project(db_session, project_id)
+    first_import = await import_commits_as_tasks(db_session, project)
+    await db_session.commit()
+    assert first_import.tasks_imported == 2
+    assert first_import.milestones_created == 1
+
+    # Now an earlier merge arrives between c1 (t=1) and c2 (t=3) -> c1 must move to earlier merge!
+    merge_early = CommitEvent(
+        project_repo_id=repo_id,
+        sha="3" * 40,
+        message="Merge pull request #1 from relinker/one\n\nFirst release",
+        author_name="relinker",
+        branch="main",
+        html_url="https://github.com/relinker/app/commit/" + "3" * 40,
+        files_changed=[],
+        is_merge=True,
+        committed_at=base + timedelta(minutes=2),
+    )
+    db_session.add(merge_early)
+    await db_session.flush()
+
+    project = await _load_project(db_session, project_id)
+    second_import = await import_commits_as_tasks(db_session, project)
+    await db_session.commit()
+    assert second_import.tasks_imported == 0
+    assert second_import.milestones_created == 1
+
+    milestones = {
+        m.title: m
+        for m in (
+            await db_session.execute(
+                select(ProjectMilestone).where(ProjectMilestone.project_id == project_id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    tasks_by_title = {
+        t.title: t
+        for t in (
+            await db_session.execute(
+                select(ProjectTask).where(ProjectTask.project_id == project_id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    assert tasks_by_title["feat: step one"].milestone_id == milestones["First release (#1)"].id
+    assert (
+        tasks_by_title["feat: step two (had dismissed suggestion)"].milestone_id
+        == milestones["Second release (#2)"].id
+    )
+
+    # Unlink repository, relink same repository, re-ingest same SHAs -> zero duplicates!
+    del_resp = await client.delete(
+        f"/api/v1/projects/{project_id}/repos/{repo_id}", headers=headers
+    )
+    assert del_resp.status_code == 204
+
+    reattach_resp = await client.post(
+        f"/api/v1/projects/{project_id}/repos",
+        headers=headers,
+        json={"github_repo_id": 9901, "full_name": "relinker/app", "default_branch": "main"},
+    )
+    new_repo_id = uuid.UUID(reattach_resp.json()["id"])
+    for sha, msg, mins, is_m in [
+        ("1" * 40, "feat: step one", 1, False),
+        ("3" * 40, "Merge pull request #1 from relinker/one\n\nFirst release", 2, True),
+        ("2" * 40, "feat: step two (had dismissed suggestion)", 3, False),
+        ("4" * 40, "Merge pull request #2 from relinker/two\n\nSecond release", 5, True),
+    ]:
+        db_session.add(
+            CommitEvent(
+                project_repo_id=new_repo_id,
+                sha=sha,
+                message=msg,
+                author_name="relinker",
+                branch="main",
+                html_url=f"https://github.com/relinker/app/commit/{sha}",
+                files_changed=[],
+                is_merge=is_m,
+                committed_at=base + timedelta(minutes=mins),
+            )
+        )
+    await db_session.flush()
+
+    project = await _load_project(db_session, project_id)
+    relink_import = await import_commits_as_tasks(db_session, project)
+    await db_session.commit()
+    assert relink_import.tasks_imported == 0
+    assert relink_import.milestones_created == 0
+

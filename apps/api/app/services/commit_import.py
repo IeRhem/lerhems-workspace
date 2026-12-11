@@ -12,6 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -32,6 +33,7 @@ _BOT_AUTHORS = ("[bot]", "dependabot", "renovate", "github-actions")
 _PR_MERGE_RE = re.compile(r"^merge pull request #(\d+) from (\S+)", re.IGNORECASE)
 _BRANCH_MERGE_RE = re.compile(r"^merge (?:remote-tracking )?branch '([^']+)'", re.IGNORECASE)
 _EVIDENCE_STATUSES = {"auto_approved", "approved"}
+_BLOCKING_LINK_STATUSES = {"auto_approved", "approved", "pending_review"}
 
 MAX_TITLE_LEN = 240
 
@@ -91,7 +93,7 @@ def milestone_title_from_message(message: str) -> str:
     return _truncate(first or "Merge")
 
 
-def _next_task_number(existing_keys: list[str], prefix: str) -> int:
+def next_task_number_from_keys(existing_keys: list[str], prefix: str) -> int:
     highest = 0
     expected_head = f"{prefix.upper()}-"
     for key in existing_keys:
@@ -102,10 +104,57 @@ def _next_task_number(existing_keys: list[str], prefix: str) -> int:
     return highest + 1
 
 
+async def reserve_next_task_number(db: AsyncSession, project_id: uuid.UUID) -> str:
+    """Atomically allocate the next unique task_key for ``project_id``."""
+    locked_project = (
+        await db.execute(select(Project).where(Project.id == project_id).with_for_update())
+    ).scalar_one()
+    existing_keys = list(
+        (
+            await db.execute(
+                select(ProjectTask.task_key).where(ProjectTask.project_id == project_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    candidate = max(
+        locked_project.next_task_number,
+        next_task_number_from_keys(existing_keys, locked_project.key_prefix),
+    )
+    locked_project.next_task_number = candidate + 1
+    await db.flush()
+    return f"{locked_project.key_prefix.upper()}-{candidate}"
+
+
+async def insert_task_with_unique_key(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    build_task: callable,
+    max_attempts: int = 5,
+) -> ProjectTask:
+    """Insert a ProjectTask with an allocated key, retrying inside a savepoint on key collision."""
+    last_exc: IntegrityError | None = None
+    for _ in range(max_attempts):
+        task_key = await reserve_next_task_number(db, project_id)
+        task: ProjectTask = build_task(task_key)
+        try:
+            async with db.begin_nested():
+                db.add(task)
+                await db.flush()
+            return task
+        except IntegrityError as exc:
+            last_exc = exc
+            continue
+    assert last_exc is not None
+    raise last_exc
+
+
 async def import_commits_as_tasks(db: AsyncSession, project: Project) -> CommitImportResult:
     """Create done tasks for unlinked commits and milestones for merges. Idempotent."""
     result = CommitImportResult()
-    repo_ids = [repo.id for repo in project.repos]
+    repo_name_by_id = {repo.id: repo.full_name for repo in project.repos}
+    repo_ids = list(repo_name_by_id.keys())
     if not repo_ids:
         return result
 
@@ -115,7 +164,7 @@ async def import_commits_as_tasks(db: AsyncSession, project: Project) -> CommitI
         select(CommitEvent)
         .options(selectinload(CommitEvent.task_links).selectinload(TaskCommitLink.task))
         .where(CommitEvent.project_repo_id.in_(repo_ids))
-        .order_by(CommitEvent.committed_at.asc())
+        .order_by(CommitEvent.committed_at.asc(), CommitEvent.id.asc())
         .execution_options(populate_existing=True)
     )
     commits = list((await db.execute(commits_stmt)).scalars().all())
@@ -123,28 +172,74 @@ async def import_commits_as_tasks(db: AsyncSession, project: Project) -> CommitI
         return result
 
     milestones_stmt = select(ProjectMilestone).where(ProjectMilestone.project_id == project.id)
-    milestones_by_commit = {
-        m.commit_event_id: m
-        for m in (await db.execute(milestones_stmt)).scalars().all()
-        if m.commit_event_id is not None
-    }
+    all_milestones = list((await db.execute(milestones_stmt)).scalars().all())
+    merge_milestone_ids = {m.id for m in all_milestones if m.source == "merge"}
+    milestones_by_commit: dict[uuid.UUID, ProjectMilestone] = {}
+    milestones_by_provenance: dict[tuple[str | None, str], ProjectMilestone] = {}
+    for m in all_milestones:
+        if m.commit_event_id is not None:
+            milestones_by_commit[m.commit_event_id] = m
+        if m.source_commit_sha:
+            milestones_by_provenance[(m.source_repo_full_name, m.source_commit_sha)] = m
+            milestones_by_provenance.setdefault((None, m.source_commit_sha), m)
 
-    keys_stmt = select(ProjectTask.task_key).where(ProjectTask.project_id == project.id)
-    next_num = _next_task_number(
-        list((await db.execute(keys_stmt)).scalars().all()), project.key_prefix
-    )
+    # Index retained imported tasks by provenance so relinking a repo reuses them.
+    existing_tasks_stmt = select(ProjectTask).where(ProjectTask.project_id == project.id)
+    all_project_tasks = list((await db.execute(existing_tasks_stmt)).scalars().all())
+    tasks_by_provenance: dict[tuple[str | None, str], ProjectTask] = {}
+    for existing_task in all_project_tasks:
+        if existing_task.source_commit_sha:
+            tasks_by_provenance[
+                (existing_task.source_repo_full_name, existing_task.source_commit_sha)
+            ] = existing_task
+            tasks_by_provenance.setdefault((None, existing_task.source_commit_sha), existing_task)
 
     commits_by_repo: dict[uuid.UUID, list[CommitEvent]] = defaultdict(list)
     for commit in commits:
         commits_by_repo[commit.project_repo_id].append(commit)
 
-    for repo_commits in commits_by_repo.values():
+    for repo_id, repo_commits in commits_by_repo.items():
+        repo_full_name = repo_name_by_id[repo_id]
+
+        # Reset importer-managed milestone assignments for tasks evidenced in this repo's commits
+        # so out-of-order / incremental earlier merges recompute identical membership while
+        # preserving any manual (non-'merge') milestone assignment.
+        for commit in repo_commits:
+            for link in commit.task_links:
+                if (
+                    link.status in _EVIDENCE_STATUSES
+                    and link.task is not None
+                    and link.task.milestone_id in merge_milestone_ids
+                ):
+                    link.task.milestone_id = None
+            retained = tasks_by_provenance.get(
+                (repo_full_name, commit.sha)
+            ) or tasks_by_provenance.get((None, commit.sha))
+            if retained is not None and retained.milestone_id in merge_milestone_ids:
+                retained.milestone_id = None
+
         since_last_merge: list[ProjectTask] = []
 
         for commit in repo_commits:
             if commit.is_merge or is_merge_commit(commit.message):
                 commit.is_merge = True
+                # Include tasks deterministically completed by the merge commit itself.
+                for link in commit.task_links:
+                    if link.status in _EVIDENCE_STATUSES and link.task is not None:
+                        since_last_merge.append(link.task)
+
                 milestone = milestones_by_commit.get(commit.id)
+                if milestone is None:
+                    retained_ms = milestones_by_provenance.get(
+                        (repo_full_name, commit.sha)
+                    ) or milestones_by_provenance.get((None, commit.sha))
+                    if retained_ms is not None and retained_ms.commit_event_id is None:
+                        milestone = retained_ms
+                        milestone.commit_event_id = commit.id
+                        milestone.source_repo_full_name = repo_full_name
+                        milestone.source_commit_sha = commit.sha
+                        milestones_by_commit[commit.id] = milestone
+
                 if milestone is None:
                     milestone = ProjectMilestone(
                         id=uuid.uuid4(),
@@ -153,27 +248,66 @@ async def import_commits_as_tasks(db: AsyncSession, project: Project) -> CommitI
                         title=milestone_title_from_message(commit.message),
                         description=_first_line(commit.message) or None,
                         source="merge",
+                        source_repo_full_name=repo_full_name,
+                        source_commit_sha=commit.sha,
                         reached_at=commit.committed_at,
                     )
                     db.add(milestone)
                     milestones_by_commit[commit.id] = milestone
+                    milestones_by_provenance[(repo_full_name, commit.sha)] = milestone
+                    merge_milestone_ids.add(milestone.id)
                     result.milestones_created += 1
+                else:
+                    if not milestone.source_repo_full_name:
+                        milestone.source_repo_full_name = repo_full_name
+                    if not milestone.source_commit_sha:
+                        milestone.source_commit_sha = commit.sha
+
                 for task in since_last_merge:
                     if task.milestone_id is None:
                         task.milestone_id = milestone.id
                 since_last_merge = []
                 continue
 
-            if commit.task_links:
-                # Commit already evidences a task (or awaits review): don't duplicate it.
-                since_last_merge.extend(
-                    link.task
-                    for link in commit.task_links
-                    if link.status in _EVIDENCE_STATUSES and link.task is not None
-                )
+            has_blocking_link = any(
+                link.status in _BLOCKING_LINK_STATUSES for link in commit.task_links
+            )
+            if has_blocking_link:
+                for link in commit.task_links:
+                    if link.status in _EVIDENCE_STATUSES and link.task is not None:
+                        if (
+                            link.task.completion_source == "commit_import"
+                            and not link.task.source_commit_sha
+                        ):
+                            link.task.source_commit_sha = commit.sha
+                            link.task.source_repo_full_name = repo_full_name
+                        since_last_merge.append(link.task)
                 continue
 
             if is_bot_author(commit.author_name):
+                continue
+
+            # Reconcile retained imported task from a previously unlinked repository.
+            retained_task = tasks_by_provenance.get(
+                (repo_full_name, commit.sha)
+            ) or tasks_by_provenance.get((None, commit.sha))
+            if retained_task is not None:
+                retained_task.source_repo_full_name = repo_full_name
+                retained_task.source_commit_sha = commit.sha
+                already_linked = any(link.task_id == retained_task.id for link in commit.task_links)
+                if not already_linked:
+                    db.add(
+                        TaskCommitLink(
+                            task_id=retained_task.id,
+                            commit_event_id=commit.id,
+                            match_type="commit_import",
+                            confidence=1.0,
+                            status="auto_approved",
+                            ai_reasoning="Reconciled imported commit history",
+                            reviewed_at=commit.committed_at,
+                        )
+                    )
+                since_last_merge.append(retained_task)
                 continue
 
             title = _truncate(_first_line(commit.message) or f"Commit {commit.sha[:7]}")
@@ -183,20 +317,30 @@ async def import_commits_as_tasks(db: AsyncSession, project: Project) -> CommitI
                 if body
                 else f"Imported from commit {commit.sha[:7]}"
             )
-            task = ProjectTask(
-                id=uuid.uuid4(),
-                project_id=project.id,
-                task_key=f"{project.key_prefix.upper()}-{next_num}",
-                title=title,
-                description=description,
-                status="done",
-                priority="medium",
-                completion_source="commit_import",
-                completed_at=commit.committed_at,
-                created_at=commit.committed_at,
-            )
-            next_num += 1
-            db.add(task)
+            def _build_imported_task(
+                key: str,
+                _title: str = title,
+                _desc: str = description,
+                _commit: CommitEvent = commit,
+                _repo_name: str = repo_full_name,
+            ) -> ProjectTask:
+                return ProjectTask(
+                    id=uuid.uuid4(),
+                    project_id=project.id,
+                    task_key=key,
+                    title=_title,
+                    description=_desc,
+                    status="done",
+                    priority="medium",
+                    completion_source="commit_import",
+                    source_repo_full_name=_repo_name,
+                    source_commit_sha=_commit.sha,
+                    completed_at=_commit.committed_at,
+                    created_at=_commit.committed_at,
+                )
+
+            task = await insert_task_with_unique_key(db, project.id, _build_imported_task)
+            tasks_by_provenance[(repo_full_name, commit.sha)] = task
             db.add(
                 TaskCommitLink(
                     task_id=task.id,

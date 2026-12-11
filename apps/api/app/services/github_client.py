@@ -169,33 +169,46 @@ async def list_user_repos(
                 break
 
         if username:
-            public_resp = await client.get(
-                f"{GITHUB_API_BASE}/users/{username}/repos",
-                headers=headers,
-                params={"sort": "updated", "per_page": per_page},
-            )
-            if public_resp.is_success:
-                _merge_repo_items(merged, public_resp.json())
+            try:
+                public_resp = await client.get(
+                    f"{GITHUB_API_BASE}/users/{username}/repos",
+                    headers=headers,
+                    params={"sort": "updated", "per_page": per_page},
+                )
+                if public_resp.is_success:
+                    _merge_repo_items(merged, public_resp.json())
+            except httpx.HTTPError:
+                pass
 
-        inst_resp = await client.get(
-            f"{GITHUB_API_BASE}/user/installations",
-            headers=headers,
-            params={"per_page": 20},
-        )
-        if inst_resp.is_success:
-            installations = inst_resp.json().get("installations")
-            if isinstance(installations, list):
-                for installation in installations[:5]:
-                    inst_id = installation.get("id") if isinstance(installation, dict) else None
-                    if not inst_id:
-                        continue
-                    inst_repos_resp = await client.get(
-                        f"{GITHUB_API_BASE}/user/installations/{inst_id}/repositories",
-                        headers=headers,
-                        params={"per_page": per_page},
-                    )
-                    if inst_repos_resp.is_success:
-                        _merge_repo_items(merged, inst_repos_resp.json().get("repositories"))
+        try:
+            inst_resp = await client.get(
+                f"{GITHUB_API_BASE}/user/installations",
+                headers=headers,
+                params={"per_page": 20},
+            )
+            if inst_resp.is_success:
+                installations = inst_resp.json().get("installations")
+                if isinstance(installations, list):
+                    for installation in installations[:5]:
+                        inst_id = (
+                            installation.get("id") if isinstance(installation, dict) else None
+                        )
+                        if not inst_id:
+                            continue
+                        try:
+                            inst_repos_resp = await client.get(
+                                f"{GITHUB_API_BASE}/user/installations/{inst_id}/repositories",
+                                headers=headers,
+                                params={"per_page": per_page},
+                            )
+                            if inst_repos_resp.is_success:
+                                _merge_repo_items(
+                                    merged, inst_repos_resp.json().get("repositories")
+                                )
+                        except httpx.HTTPError:
+                            continue
+        except httpx.HTTPError:
+            pass
 
     return sorted(
         merged.values(),
@@ -209,9 +222,9 @@ async def list_repo_commits(
     full_name: str,
     branch: str | None = None,
     per_page: int = 100,
-    max_pages: int = 10,
+    max_pages: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch the commit history of a branch (newest first), paginating up to ``max_pages``."""
+    """Fetch branch commit history (newest first), paginating until exhausted or ``max_pages``."""
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Accept": "application/vnd.github+json",
@@ -222,7 +235,8 @@ async def list_repo_commits(
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         raw_commits: list[dict[str, Any]] = []
-        for page in range(1, max(1, max_pages) + 1):
+        page = 1
+        while max_pages is None or page <= max(1, max_pages):
             resp = await client.get(
                 f"{GITHUB_API_BASE}/repos/{full_name}/commits",
                 headers=headers,
@@ -238,6 +252,7 @@ async def list_repo_commits(
             raw_commits.extend(page_items)
             if len(page_items) < per_page:
                 break
+            page += 1
 
         normalized: list[dict[str, Any]] = []
         for item in raw_commits:
@@ -260,8 +275,8 @@ async def list_repo_commits(
                     "branch": branch,
                     "html_url": item.get("html_url", ""),
                     "files_changed": [],
-                    "additions": 0,
-                    "deletions": 0,
+                    "additions": None,
+                    "deletions": None,
                     "parent_count": len(item.get("parents") or []),
                     "committed_at": committed_at,
                 }
@@ -282,19 +297,39 @@ async def get_commit_detail(access_token: str, full_name: str, sha: str) -> dict
                 headers=headers,
             )
             if resp.status_code != 200:
-                return {"files_changed": [], "additions": 0, "deletions": 0}
+                return {
+                    "files_changed": [],
+                    "additions": None,
+                    "deletions": None,
+                    "parent_count": None,
+                }
             data = resp.json()
     except httpx.HTTPError:
-        return {"files_changed": [], "additions": 0, "deletions": 0}
+        return {
+            "files_changed": [],
+            "additions": None,
+            "deletions": None,
+            "parent_count": None,
+        }
 
     files = [
         str(file_entry["filename"])
         for file_entry in (data.get("files") or [])
         if file_entry.get("filename")
     ]
-    stats = data.get("stats") or {}
+    raw_stats = data.get("stats")
+    additions: int | None = None
+    deletions: int | None = None
+    if isinstance(raw_stats, dict):
+        if raw_stats.get("additions") is not None:
+            additions = int(raw_stats["additions"])
+        if raw_stats.get("deletions") is not None:
+            deletions = int(raw_stats["deletions"])
+    raw_parents = data.get("parents")
+    parent_count = len(raw_parents) if isinstance(raw_parents, list) else None
     return {
         "files_changed": files,
-        "additions": int(stats.get("additions") or 0),
-        "deletions": int(stats.get("deletions") or 0),
+        "additions": additions,
+        "deletions": deletions,
+        "parent_count": parent_count,
     }

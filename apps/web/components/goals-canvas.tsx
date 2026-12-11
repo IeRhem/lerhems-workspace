@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   Background,
   BackgroundVariant,
@@ -37,6 +38,7 @@ type GoalTreeNode = components["schemas"]["GoalTreeNode"]
 type GoalFlowData = {
   goal: GoalTreeNode
   isAuthenticated: boolean
+  isStepping: boolean
   onToggleDone: (goal: GoalTreeNode) => void
   onNumericStep: (goal: GoalTreeNode, delta: number) => void
   onDeleteGoal: (goalId: string) => void
@@ -68,7 +70,7 @@ const HORIZON_DOT: Record<string, { dot: string; indicator: string; glow: string
 }
 
 function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
-  const { goal, isAuthenticated, onToggleDone, onNumericStep, onDeleteGoal } = data
+  const { goal, isAuthenticated, isStepping, onToggleDone, onNumericStep, onDeleteGoal } = data
   const style = HORIZON_DOT[goal.horizon] ?? {
     dot: "bg-[#e2ff54]",
     indicator: "[&_[data-slot=progress-indicator]]:bg-[#e2ff54]",
@@ -120,7 +122,7 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
                 type="button"
                 size="lg"
                 variant="outline"
-                disabled={!isAuthenticated || goal.current_value <= 0}
+                disabled={!isAuthenticated || isStepping || goal.current_value <= 0}
                 onClick={() => onNumericStep(goal, -1)}
                 className="border-white/15 bg-white/5 text-white hover:bg-white/15"
               >
@@ -130,7 +132,7 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
                 type="button"
                 size="lg"
                 variant="outline"
-                disabled={!isAuthenticated}
+                disabled={!isAuthenticated || isStepping}
                 onClick={() => onNumericStep(goal, 1)}
                 className="border-white/15 bg-white/5 text-white hover:bg-white/15"
               >
@@ -194,9 +196,36 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
 
 const nodeTypes = { goalNode: GoalCardNode }
 
+function updateGoalCoordsInTree(
+  nodes: GoalTreeNode[],
+  goalId: string,
+  canvasX: number,
+  canvasY: number
+): GoalTreeNode[] {
+  return nodes.map((node) => {
+    const updatedChildren =
+      node.children.length > 0
+        ? updateGoalCoordsInTree(node.children, goalId, canvasX, canvasY)
+        : node.children
+    if (node.id === goalId) {
+      return {
+        ...node,
+        canvas_x: canvasX,
+        canvas_y: canvasY,
+        children: updatedChildren,
+      }
+    }
+    if (updatedChildren !== node.children) {
+      return { ...node, children: updatedChildren }
+    }
+    return node
+  })
+}
+
 function buildGraphFromTree(
   roots: GoalTreeNode[],
   isAuthenticated: boolean,
+  steppingGoalIds: ReadonlySet<string> | undefined,
   onToggleDone: (goal: GoalTreeNode) => void,
   onNumericStep: (goal: GoalTreeNode, delta: number) => void,
   onDeleteGoal: (goalId: string) => void,
@@ -229,7 +258,14 @@ function buildGraphFromTree(
       id: node.id,
       type: "goalNode",
       position: { x, y },
-      data: { goal: node, isAuthenticated, onToggleDone, onNumericStep, onDeleteGoal },
+      data: {
+        goal: node,
+        isAuthenticated,
+        isStepping: Boolean(steppingGoalIds?.has(node.id)),
+        onToggleDone,
+        onNumericStep,
+        onDeleteGoal,
+      },
     })
 
     for (const child of node.children) {
@@ -255,6 +291,7 @@ function buildGraphFromTree(
 export function GoalsCanvas({
   treeNodes,
   isAuthenticated,
+  steppingGoalIds,
   onToggleDone,
   onNumericStep,
   onDeleteGoal,
@@ -263,39 +300,89 @@ export function GoalsCanvas({
 }: {
   treeNodes: GoalTreeNode[]
   isAuthenticated: boolean
+  steppingGoalIds?: ReadonlySet<string>
   onToggleDone: (goal: GoalTreeNode) => void
   onNumericStep: (goal: GoalTreeNode, delta: number) => void
   onDeleteGoal: (goalId: string) => void
   onFocusCreateForm: () => void
   onRefresh: () => Promise<void>
 }) {
+  const queryClient = useQueryClient()
   const [nodes, setNodes, onNodesChange] = useNodesState<GoalFlowNodeType>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
-  const [statusNote, setStatusNote] = React.useState<string | null>(null)
+  const [statusNote, setStatusNote] = React.useState<{
+    tone: "ok" | "error"
+    text: string
+  } | null>(null)
 
+  const latestHandlersRef = React.useRef({
+    steppingGoalIds,
+    onToggleDone,
+    onNumericStep,
+    onDeleteGoal,
+  })
   React.useEffect(() => {
-    const built = buildGraphFromTree(
-      treeNodes,
-      isAuthenticated,
+    latestHandlersRef.current = {
+      steppingGoalIds,
       onToggleDone,
       onNumericStep,
       onDeleteGoal,
+    }
+  }, [steppingGoalIds, onToggleDone, onNumericStep, onDeleteGoal])
+
+  // Rebuild positions and edges only when tree data or auth status changes.
+  React.useEffect(() => {
+    const handlers = latestHandlersRef.current
+    const built = buildGraphFromTree(
+      treeNodes,
+      isAuthenticated,
+      handlers.steppingGoalIds,
+      handlers.onToggleDone,
+      handlers.onNumericStep,
+      handlers.onDeleteGoal,
       false
     )
     setNodes(built.nodes)
     setEdges(built.edges)
-  }, [treeNodes, isAuthenticated, onToggleDone, onNumericStep, onDeleteGoal, setNodes, setEdges])
+  }, [treeNodes, isAuthenticated, setNodes, setEdges])
+
+  // Update node callbacks and stepping flags in place without resetting dragged positions.
+  React.useEffect(() => {
+    setNodes((currentNodes) =>
+      currentNodes.map((n) => ({
+        ...n,
+        data: {
+          ...n.data,
+          isAuthenticated,
+          isStepping: Boolean(steppingGoalIds?.has(n.id)),
+          onToggleDone,
+          onNumericStep,
+          onDeleteGoal,
+        },
+      }))
+    )
+  }, [isAuthenticated, steppingGoalIds, onToggleDone, onNumericStep, onDeleteGoal, setNodes])
 
   const handleNodeDragStop: OnNodeDrag<GoalFlowNodeType> = async (_, node) => {
     if (!isAuthenticated) return
-    await apiClient.PATCH("/api/v1/goals/{goal_id}", {
+    const roundedX = Math.round(node.position.x)
+    const roundedY = Math.round(node.position.y)
+    const { error, response } = await apiClient.PATCH("/api/v1/goals/{goal_id}", {
       params: { path: { goal_id: node.id } },
       body: {
-        canvas_x: Math.round(node.position.x),
-        canvas_y: Math.round(node.position.y),
+        canvas_x: roundedX,
+        canvas_y: roundedY,
       },
     })
-    setStatusNote("Saved canvas position")
+    if (error || !response.ok) {
+      setStatusNote({ tone: "error", text: "Could not save position" })
+      window.setTimeout(() => setStatusNote(null), 2000)
+      return
+    }
+    queryClient.setQueryData<GoalTreeNode[]>(["goals-tree"], (old) =>
+      old ? updateGoalCoordsInTree(old, node.id, roundedX, roundedY) : old
+    )
+    setStatusNote({ tone: "ok", text: "Saved canvas position" })
     window.setTimeout(() => setStatusNote(null), 1500)
   }
 
@@ -303,6 +390,7 @@ export function GoalsCanvas({
     const built = buildGraphFromTree(
       treeNodes,
       isAuthenticated,
+      steppingGoalIds,
       onToggleDone,
       onNumericStep,
       onDeleteGoal,
@@ -347,7 +435,11 @@ export function GoalsCanvas({
         >
           <span className="size-2 rounded-full bg-[#e2ff54]" />
           <span className="font-medium">Goal Dependency Graph</span>
-          {statusNote && <span className="text-[#e2ff54]">· {statusNote}</span>}
+          {statusNote && (
+            <span className={statusNote.tone === "error" ? "text-rose-400" : "text-[#e2ff54]"}>
+              · {statusNote.text}
+            </span>
+          )}
         </Badge>
 
         <div className="pointer-events-auto flex items-center gap-2">

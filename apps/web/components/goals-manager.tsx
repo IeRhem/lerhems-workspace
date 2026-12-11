@@ -34,6 +34,7 @@ import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
 import { PlusIcon, RefreshIcon } from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+import { toLocalIsoDate } from "@/lib/dates"
 import { goalFormSchema, type GoalFormValues } from "@/lib/schemas"
 
 type GoalTreeNode = components["schemas"]["GoalTreeNode"]
@@ -61,13 +62,6 @@ const PRIORITY_ITEMS: Record<PriorityLevel, string> = {
   urgent: "Urgent",
 }
 
-function toIsoDate(date: Date): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  return `${year}-${month}-${day}`
-}
-
 function defaultPeriodForHorizon(horizon: GoalHorizon): { start: string; end: string } {
   const now = new Date()
   if (horizon === "yearly") {
@@ -77,7 +71,7 @@ function defaultPeriodForHorizon(horizon: GoalHorizon): { start: string; end: st
   if (horizon === "monthly") {
     const first = new Date(now.getFullYear(), now.getMonth(), 1)
     const last = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    return { start: toIsoDate(first), end: toIsoDate(last) }
+    return { start: toLocalIsoDate(first), end: toLocalIsoDate(last) }
   }
   if (horizon === "weekly") {
     const dayOfWeek = now.getDay()
@@ -86,9 +80,9 @@ function defaultPeriodForHorizon(horizon: GoalHorizon): { start: string; end: st
     monday.setDate(now.getDate() + diffToMonday)
     const sunday = new Date(monday)
     sunday.setDate(monday.getDate() + 6)
-    return { start: toIsoDate(monday), end: toIsoDate(sunday) }
+    return { start: toLocalIsoDate(monday), end: toLocalIsoDate(sunday) }
   }
-  const today = toIsoDate(now)
+  const today = toLocalIsoDate(now)
   return { start: today, end: today }
 }
 
@@ -110,6 +104,9 @@ export function GoalsManager() {
   const initialRange = React.useMemo(() => defaultPeriodForHorizon("yearly"), [])
   const [banner, setBanner] = React.useState<string | null>(null)
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
+  const [steppingGoalIds, setSteppingGoalIds] = React.useState<Set<string>>(() => new Set())
+  const pendingValueByGoalRef = React.useRef<Map<string, number>>(new Map())
+  const stepChainByGoalRef = React.useRef<Map<string, Promise<void>>>(new Map())
 
   const getDefaultGoalValues = React.useCallback(
     (): GoalFormValues => ({
@@ -227,12 +224,41 @@ export function GoalsManager() {
 
   async function handleNumericStep(goal: GoalTreeNode, delta: number) {
     if (!isAuthenticated) return
-    const nextValue = Math.max(0, goal.current_value + delta)
-    await apiClient.PATCH("/api/v1/goals/{goal_id}", {
-      params: { path: { goal_id: goal.id } },
-      body: { current_value: nextValue },
+    const baseValue = pendingValueByGoalRef.current.get(goal.id) ?? goal.current_value
+    const nextValue = Math.max(0, baseValue + delta)
+    pendingValueByGoalRef.current.set(goal.id, nextValue)
+    setSteppingGoalIds((prev) => {
+      const next = new Set(prev)
+      next.add(goal.id)
+      return next
     })
-    await refreshGoals()
+
+    const prevChain = stepChainByGoalRef.current.get(goal.id) ?? Promise.resolve()
+    const currentStep = prevChain
+      .catch(() => undefined)
+      .then(async () => {
+        await apiClient.PATCH("/api/v1/goals/{goal_id}", {
+          params: { path: { goal_id: goal.id } },
+          body: { current_value: nextValue },
+        })
+      })
+
+    stepChainByGoalRef.current.set(goal.id, currentStep)
+
+    try {
+      await currentStep
+    } finally {
+      if (stepChainByGoalRef.current.get(goal.id) === currentStep) {
+        stepChainByGoalRef.current.delete(goal.id)
+        pendingValueByGoalRef.current.delete(goal.id)
+        await refreshGoals()
+        setSteppingGoalIds((prev) => {
+          const next = new Set(prev)
+          next.delete(goal.id)
+          return next
+        })
+      }
+    }
   }
 
   async function handleDeleteGoal(goalId: string) {
@@ -250,8 +276,8 @@ export function GoalsManager() {
     yesterdayDate.setDate(todayDate.getDate() - 1)
     const { data, error } = await apiClient.POST("/api/v1/goals/daily/rollover", {
       body: {
-        from_date: toIsoDate(yesterdayDate),
-        to_date: toIsoDate(todayDate),
+        from_date: toLocalIsoDate(yesterdayDate),
+        to_date: toLocalIsoDate(todayDate),
       },
     })
     if (error) {
@@ -586,7 +612,10 @@ export function GoalsManager() {
                     size="lg"
                     variant="outline"
                     className="rounded-xl"
-                    onClick={() => setCreateDialogOpen(false)}
+                    onClick={() => {
+                      setCreateDialogOpen(false)
+                      form.reset(getDefaultGoalValues())
+                    }}
                   >
                     Cancel
                   </Button>
@@ -609,6 +638,7 @@ export function GoalsManager() {
           <GoalsCanvas
             treeNodes={treeNodes}
             isAuthenticated={isAuthenticated}
+            steppingGoalIds={steppingGoalIds}
             onToggleDone={handleToggleDone}
             onNumericStep={handleNumericStep}
             onDeleteGoal={handleDeleteGoal}

@@ -15,8 +15,8 @@ class CommitEventRead(BaseModel):
     branch: str | None = None
     html_url: str
     files_changed: list[str]
-    additions: int
-    deletions: int
+    additions: int | None = None
+    deletions: int | None = None
     is_merge: bool = False
     committed_at: datetime
 

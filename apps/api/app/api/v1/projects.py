@@ -10,7 +10,14 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.security import decrypt_secret, encrypt_secret, get_current_user
-from app.models.project import CommitEvent, Project, ProjectMilestone, ProjectRepo
+from app.models.project import (
+    CommitEvent,
+    Project,
+    ProjectMilestone,
+    ProjectRepo,
+    ProjectTask,
+    TaskCommitLink,
+)
 from app.models.user import GitHubInstallation, User
 from app.schemas.commit import CommitEventRead, GitHubRepoOption
 from app.schemas.project import (
@@ -323,6 +330,32 @@ async def unlink_project_repo(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Linked repository not found",
         )
+    # Preserve provenance on imported milestones and tasks before cascade-deleting repo commits.
+    ms_preserve_stmt = (
+        select(ProjectMilestone, CommitEvent)
+        .join(CommitEvent, CommitEvent.id == ProjectMilestone.commit_event_id)
+        .where(CommitEvent.project_repo_id == repo.id)
+    )
+    for milestone, commit_ev in (await db.execute(ms_preserve_stmt)).all():
+        milestone.source_repo_full_name = milestone.source_repo_full_name or repo.full_name
+        milestone.source_commit_sha = milestone.source_commit_sha or commit_ev.sha
+
+    task_preserve_stmt = (
+        select(ProjectTask, CommitEvent)
+        .join(TaskCommitLink, TaskCommitLink.task_id == ProjectTask.id)
+        .join(CommitEvent, CommitEvent.id == TaskCommitLink.commit_event_id)
+        .where(
+            CommitEvent.project_repo_id == repo.id,
+            ProjectTask.completion_source == "commit_import",
+        )
+    )
+    for imported_task, commit_ev in (await db.execute(task_preserve_stmt)).all():
+        imported_task.source_repo_full_name = (
+            imported_task.source_repo_full_name or repo.full_name
+        )
+        imported_task.source_commit_sha = imported_task.source_commit_sha or commit_ev.sha
+
+    await db.flush()
     await db.delete(repo)
     db.expire(project, ["repos"])
     await db.commit()
@@ -376,6 +409,7 @@ async def sync_project_commits(
                 access_token=token,
                 full_name=repo.full_name,
                 branch=repo.default_branch,
+                max_pages=None,
             )
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == status.HTTP_401_UNAUTHORIZED and refresh_token:
@@ -387,6 +421,7 @@ async def sync_project_commits(
                         access_token=token,
                         full_name=repo.full_name,
                         branch=repo.default_branch,
+                        max_pages=None,
                     )
                 except httpx.HTTPStatusError as retry_exc:
                     if retry_exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
@@ -414,11 +449,17 @@ async def sync_project_commits(
                 detail="Could not reach GitHub API",
             ) from exc
         for index, item in enumerate(raw_commits):
+            computed_is_merge = is_merge_commit(
+                item["message"], int(item.get("parent_count") or 0)
+            )
             exists_stmt = select(CommitEvent).where(
                 CommitEvent.project_repo_id == repo.id,
                 CommitEvent.sha == item["sha"],
             )
-            if (await db.execute(exists_stmt)).scalar_one_or_none() is not None:
+            existing_commit = (await db.execute(exists_stmt)).scalar_one_or_none()
+            if existing_commit is not None:
+                if computed_is_merge and not existing_commit.is_merge:
+                    existing_commit.is_merge = True
                 continue
 
             files_changed = item["files_changed"]
@@ -445,21 +486,20 @@ async def sync_project_commits(
                 files_changed=files_changed,
                 additions=additions,
                 deletions=deletions,
-                is_merge=is_merge_commit(item["message"], int(item.get("parent_count") or 0)),
+                is_merge=computed_is_merge,
                 committed_at=item["committed_at"],
             )
             db.add(commit_event)
             await db.flush()
             commits_ingested += 1
 
-            if commit_event.is_merge:
-                continue
-
             auto_done, suggested = await process_commit_for_project(
                 db=db,
                 project=project,
                 commit_event=commit_event,
-                ai_provider=ai_provider if index < ai_match_budget else None,
+                ai_provider=(
+                    None if commit_event.is_merge or index >= ai_match_budget else ai_provider
+                ),
                 auto_approve_threshold=current_user.ai_auto_approve_threshold,
             )
             tasks_auto_completed += auto_done
@@ -521,12 +561,13 @@ async def list_project_milestones(
         ProjectMilestoneRead(
             id=m.id,
             project_id=m.project_id,
+            commit_event_id=m.commit_event_id,
             title=m.title,
             description=m.description,
             source=m.source,
             reached_at=m.reached_at,
             created_at=m.created_at,
-            commit_sha=m.commit_event.sha if m.commit_event else None,
+            commit_sha=m.commit_event.sha if m.commit_event else m.source_commit_sha,
             commit_url=m.commit_event.html_url if m.commit_event else None,
             task_count=len(m.tasks),
             completed_task_count=sum(1 for t in m.tasks if t.status == "done"),

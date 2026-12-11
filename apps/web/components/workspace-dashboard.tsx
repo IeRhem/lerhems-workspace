@@ -41,6 +41,7 @@ import { ArrowRightIcon, ArrowUpRightIcon, BellIcon, PlusIcon } from "@/componen
 import { NotchedCard } from "@/components/notched-card"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
+import { toLocalIsoDate } from "@/lib/dates"
 import { quickTaskFormSchema, type QuickTaskFormValues } from "@/lib/schemas"
 
 type DashboardData = components["schemas"]["DashboardResponse"]
@@ -272,18 +273,25 @@ export function WorkspaceDashboard() {
   })
 
   const isAuthenticated = Boolean(authQuery.data?.authenticated)
+  const localToday = toLocalIsoDate()
 
   const dashboardQuery = useQuery({
-    queryKey: ["dashboard"],
+    queryKey: ["dashboard", localToday],
     enabled: isAuthenticated,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/dashboard")
+      const { data, error } = await apiClient.GET("/api/v1/dashboard", {
+        params: { query: { local_date: localToday } },
+      })
       if (error) throw error
       return data
     },
   })
 
   const activeData = isAuthenticated && dashboardQuery.data ? dashboardQuery.data : PREVIEW_DASHBOARD
+  const authProjects = React.useMemo(
+    () => (isAuthenticated ? (dashboardQuery.data?.projects ?? []) : []),
+    [isAuthenticated, dashboardQuery.data?.projects]
+  )
 
   const visibleVerifications = activeData.pending_verifications.filter(
     (item) => !dismissedPreviewIds.includes(item.link_id)
@@ -303,20 +311,43 @@ export function WorkspaceDashboard() {
 
   const featuredProject = activeData.projects[0]
 
+  const resetQuickTaskForm = React.useCallback(() => {
+    quickForm.reset({
+      mode: "daily",
+      project_id: authProjects[0]?.id ?? "",
+      title: "",
+      description: "",
+      priority: "medium",
+      due_date: "",
+    })
+  }, [authProjects, quickForm])
+
   React.useEffect(() => {
-    const firstProject = activeData.projects[0]
-    if (!quickForm.getValues("project_id") && firstProject) {
-      quickForm.setValue("project_id", firstProject.id)
+    const currentId = quickForm.getValues("project_id")
+    if (authProjects.length === 0) {
+      if (currentId !== "") {
+        quickForm.setValue("project_id", "")
+      }
+      if (quickForm.getValues("mode") === "project") {
+        quickForm.setValue("mode", "daily")
+      }
+      return
     }
-  }, [activeData.projects, quickForm])
+    if (!currentId || !authProjects.some((p) => p.id === currentId)) {
+      const firstAuthProject = authProjects[0]
+      if (firstAuthProject) {
+        quickForm.setValue("project_id", firstAuthProject.id)
+      }
+    }
+  }, [authProjects, quickForm])
 
   const projectItems = React.useMemo(() => {
     const map: Record<string, string> = {}
-    for (const p of activeData.projects) {
+    for (const p of authProjects) {
       map[p.id] = `[${p.key_prefix}] ${p.name}`
     }
     return map
-  }, [activeData.projects])
+  }, [authProjects])
 
   async function handleReview(linkId: string, decision: "approve" | "dismiss") {
     if (!isAuthenticated) {
@@ -333,19 +364,15 @@ export function WorkspaceDashboard() {
   async function handleQuickTaskCreate(values: QuickTaskFormValues) {
     if (!isAuthenticated) {
       setShowQuickTask(false)
-      quickForm.reset({
-        mode: "daily",
-        project_id: activeData.projects[0]?.id ?? "",
-        title: "",
-        description: "",
-        priority: "medium",
-        due_date: "",
-      })
+      resetQuickTaskForm()
       return
     }
     if (values.mode === "project") {
-      const targetProjectId = values.project_id || activeData.projects[0]?.id
-      if (!targetProjectId) return
+      const targetProjectId = values.project_id || authProjects[0]?.id
+      if (!targetProjectId || !authProjects.some((p) => p.id === targetProjectId)) {
+        quickForm.setError("project_id", { message: "Select a valid project" })
+        return
+      }
       const { error } = await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
         params: { path: { project_id: targetProjectId } },
         body: {
@@ -367,7 +394,7 @@ export function WorkspaceDashboard() {
         queryClient.invalidateQueries({ queryKey: ["project-tasks", targetProjectId] }),
       ])
     } else {
-      const today = new Date().toISOString().slice(0, 10)
+      const today = toLocalIsoDate()
       const { error } = await apiClient.POST("/api/v1/goals", {
         body: {
           horizon: "daily",
@@ -391,14 +418,7 @@ export function WorkspaceDashboard() {
         queryClient.invalidateQueries({ queryKey: ["goals-tree"] }),
       ])
     }
-    quickForm.reset({
-      mode: "daily",
-      project_id: activeData.projects[0]?.id ?? "",
-      title: "",
-      description: "",
-      priority: "medium",
-      due_date: "",
-    })
+    resetQuickTaskForm()
     setShowQuickTask(false)
   }
 
@@ -471,16 +491,7 @@ export function WorkspaceDashboard() {
           open={showQuickTask}
           onOpenChange={(open) => {
             setShowQuickTask(open)
-            if (!open) {
-              quickForm.reset({
-                mode: "daily",
-                project_id: activeData.projects[0]?.id ?? "",
-                title: "",
-                description: "",
-                priority: "medium",
-                due_date: "",
-              })
-            }
+            if (!open) resetQuickTaskForm()
           }}
         >
           <DialogContent className="sm:max-w-lg">
@@ -505,7 +516,7 @@ export function WorkspaceDashboard() {
                 </TabsTrigger>
                 <TabsTrigger
                   value="project"
-                  disabled={activeData.projects.length === 0}
+                  disabled={authProjects.length === 0}
                   className="rounded-full"
                 >
                   Project Task
@@ -527,7 +538,7 @@ export function WorkspaceDashboard() {
                       <Field data-invalid={fieldState.invalid}>
                         <FieldLabel htmlFor="quick-task-project">Project</FieldLabel>
                         <Select
-                          value={field.value || activeData.projects[0]?.id || ""}
+                          value={field.value || authProjects[0]?.id || ""}
                           items={projectItems}
                           onValueChange={(val) => {
                             if (val) field.onChange(val)
@@ -542,7 +553,7 @@ export function WorkspaceDashboard() {
                           </SelectTrigger>
                           <SelectContent alignItemWithTrigger={false}>
                             <SelectGroup>
-                              {activeData.projects.map((p) => (
+                              {authProjects.map((p) => (
                                 <SelectItem key={p.id} value={p.id}>
                                   [{p.key_prefix}] {p.name}
                                 </SelectItem>
@@ -676,7 +687,10 @@ export function WorkspaceDashboard() {
                   size="lg"
                   variant="outline"
                   className="rounded-xl"
-                  onClick={() => setShowQuickTask(false)}
+                  onClick={() => {
+                    setShowQuickTask(false)
+                    resetQuickTaskForm()
+                  }}
                 >
                   Cancel
                 </Button>

@@ -80,7 +80,7 @@ export function FeaturedLimeProjectCard({
 
       <div className="space-y-1.5">
         <Progress
-          value={Math.min(100, Math.max(8, project.progress_percent))}
+          value={Math.min(100, Math.max(0, project.progress_percent))}
           className="[&_[data-slot=progress-indicator]]:bg-neutral-950 [&_[data-slot=progress-track]]:h-2 [&_[data-slot=progress-track]]:rounded-full [&_[data-slot=progress-track]]:bg-neutral-950/15"
         />
         <div className="flex items-center justify-between text-xs font-medium text-neutral-900">
@@ -104,13 +104,16 @@ export function WeekCalendarWidget({ todayTaskCount }: { todayTaskCount: number 
     const start = new Date(now)
     const offset = now.getDay() === 0 ? -6 : 1 - now.getDay()
     start.setDate(now.getDate() + offset)
-    return Array.from({ length: 6 }, (_, idx) => {
+    return Array.from({ length: 7 }, (_, idx) => {
       const d = new Date(start)
       d.setDate(start.getDate() + idx)
       return {
         num: d.getDate(),
         label: dayNames[d.getDay()] ?? "",
-        isToday: d.getDate() === todayDayNum && d.getMonth() === now.getMonth(),
+        isToday:
+          d.getDate() === todayDayNum &&
+          d.getMonth() === now.getMonth() &&
+          d.getFullYear() === now.getFullYear(),
       }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,7 +132,7 @@ export function WeekCalendarWidget({ todayTaskCount }: { todayTaskCount: number 
       </CardHeader>
 
       <CardContent>
-        <div className="grid grid-cols-6 gap-1.5">
+        <div className="grid grid-cols-7 gap-1">
           {weekDays.map((day) => (
             <div
               key={`${day.label}-${day.num}`}
@@ -181,15 +184,15 @@ export function RoadmapGanttWidget({
         <CardTitle className="text-lg font-bold">Project Roadmap</CardTitle>
         <CardDescription>Live completion velocity across repos</CardDescription>
         <CardAction>
-          <Link href="/projects">
-            <Button
-              size="lg"
-              className="bg-foreground text-background hover:bg-foreground/90 rounded-full"
-            >
-              <PlusIcon />
-              Add task
-            </Button>
-          </Link>
+          <Button
+            size="lg"
+            nativeButton={false}
+            render={<Link href="/projects" />}
+            className="bg-foreground text-background hover:bg-foreground/90 rounded-full"
+          >
+            <PlusIcon />
+            Add task
+          </Button>
         </CardAction>
       </CardHeader>
 
@@ -205,7 +208,7 @@ export function RoadmapGanttWidget({
             </p>
           ) : (
             rows.map((proj, idx) => {
-              const widthPct = Math.max(24, Math.min(100, proj.progress_percent || 28))
+              const fillPct = Math.min(100, Math.max(0, proj.progress_percent))
               const isLime = idx === 0
               const isOrange = idx === 1
               return (
@@ -214,19 +217,29 @@ export function RoadmapGanttWidget({
                   href={isAuthenticated ? `/projects/${proj.id}` : "/projects"}
                   className="bg-roadmap-stripes border-border/60 relative flex h-9 items-center overflow-hidden rounded-full border px-1"
                 >
-                  <div
-                    className={cn(
-                      "flex h-7 items-center justify-between rounded-full px-3 text-xs font-semibold transition-all",
-                      isLime
-                        ? "bg-[#e2ff54] text-neutral-950"
-                        : isOrange
-                          ? "bg-[#ff9c38] text-neutral-950"
-                          : "bg-foreground/15 text-foreground"
-                    )}
-                    style={{ width: `${widthPct}%` }}
-                  >
-                    <span className="truncate">{proj.name}</span>
-                    <span className="ml-2 font-mono text-[11px]">{proj.progress_percent}%</span>
+                  <div className="relative flex h-7 w-full items-center overflow-hidden rounded-full">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        isLime
+                          ? "bg-[#e2ff54]"
+                          : isOrange
+                            ? "bg-[#ff9c38]"
+                            : "bg-foreground/20"
+                      )}
+                      style={{ width: `${fillPct}%` }}
+                    />
+                    <div
+                      className={cn(
+                        "pointer-events-none absolute inset-0 flex min-w-24 items-center justify-between px-3 text-xs font-semibold",
+                        fillPct >= 50 && (isLime || isOrange)
+                          ? "text-neutral-950"
+                          : "text-foreground drop-shadow-xs"
+                      )}
+                    >
+                      <span className="truncate">{proj.name}</span>
+                      <span className="ml-2 font-mono text-[11px]">{proj.progress_percent}%</span>
+                    </div>
                   </div>
                 </Link>
               )

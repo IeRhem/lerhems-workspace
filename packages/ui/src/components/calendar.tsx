@@ -197,8 +197,9 @@ function CalendarDayButton({
 
   return (
     <Button
+      ref={ref}
       variant="ghost"
-      size="icon"
+      size="icon-lg"
       data-day={day.date.toLocaleDateString(locale?.code)}
       data-selected-single={
         modifiers.selected &&

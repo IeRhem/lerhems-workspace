@@ -8,10 +8,12 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import verify_github_signature
+from app.core.security import decrypt_secret, verify_github_signature
 from app.models.project import CommitEvent, Project, ProjectRepo
+from app.models.user import GitHubInstallation
 from app.services.commit_import import import_commits_as_tasks, is_merge_commit
 from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
+from app.services.github_client import get_commit_detail, unpack_github_tokens
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
@@ -76,6 +78,20 @@ async def github_webhook(
     milestones_created = 0
 
     for repo in linked_repos:
+        # Look up optional installation token so we can inspect commit parents / stats when needed.
+        inst_stmt = (
+            select(GitHubInstallation)
+            .where(GitHubInstallation.user_id == repo.project.user_id)
+            .order_by(GitHubInstallation.created_at.desc())
+            .limit(1)
+        )
+        installation = (await db.execute(inst_stmt)).scalar_one_or_none()
+        access_token: str | None = None
+        if installation is not None:
+            access_token, _ = unpack_github_tokens(
+                decrypt_secret(installation.encrypted_access_token)
+            )
+
         for commit in payload.get("commits") or []:
             sha = str(commit.get("id") or "")
             if not sha:
@@ -103,32 +119,63 @@ async def github_webhook(
             )
             author_obj = commit.get("author") or {}
             author_name = str(author_obj.get("name") or author_obj.get("username") or "unknown")
+            message = str(commit.get("message") or "")
+            raw_parents = commit.get("parents")
+            parent_count = len(raw_parents) if isinstance(raw_parents, list) else 0
+            raw_stats = commit.get("stats")
+            additions: int | None = (
+                int(raw_stats["additions"])
+                if isinstance(raw_stats, dict) and raw_stats.get("additions") is not None
+                else None
+            )
+            deletions: int | None = (
+                int(raw_stats["deletions"])
+                if isinstance(raw_stats, dict) and raw_stats.get("deletions") is not None
+                else None
+            )
+
+            if (
+                access_token
+                and repo.full_name
+                and parent_count == 0
+                and not is_merge_commit(message)
+            ):
+                detail = await get_commit_detail(
+                    access_token=access_token,
+                    full_name=repo.full_name,
+                    sha=sha,
+                )
+                if detail.get("parent_count") is not None:
+                    parent_count = int(detail["parent_count"])
+                if detail.get("files_changed"):
+                    files_changed = detail["files_changed"]
+                if detail.get("additions") is not None:
+                    additions = detail["additions"]
+                if detail.get("deletions") is not None:
+                    deletions = detail["deletions"]
 
             commit_event = CommitEvent(
                 project_repo_id=repo.id,
                 sha=sha,
-                message=str(commit.get("message") or ""),
+                message=message,
                 author_name=author_name,
                 branch=branch,
                 html_url=str(commit.get("url") or ""),
                 files_changed=files_changed,
-                additions=0,
-                deletions=0,
-                is_merge=is_merge_commit(str(commit.get("message") or "")),
+                additions=additions,
+                deletions=deletions,
+                is_merge=is_merge_commit(message, parent_count),
                 committed_at=committed_at,
             )
             db.add(commit_event)
             await db.flush()
             commits_ingested += 1
 
-            if commit_event.is_merge:
-                continue
-
             auto_done, suggested = await process_commit_for_project(
                 db=db,
                 project=repo.project,
                 commit_event=commit_event,
-                ai_provider=ai_provider,
+                ai_provider=None if commit_event.is_merge else ai_provider,
                 auto_approve_threshold=repo.project.user.ai_auto_approve_threshold,
             )
             tasks_auto_completed += auto_done
