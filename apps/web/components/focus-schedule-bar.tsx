@@ -5,9 +5,20 @@ import { useQuery } from "@tanstack/react-query"
 import { Button } from "@workspace/ui/components/button"
 
 import { FOCUS_DURATION_SECONDS, useFocusTimer } from "@/components/focus-timer-context"
-import { ArrowUpRightIcon, CalendarIcon } from "@/components/icons"
+import { ArrowUpRightIcon, CalendarIcon, ClockIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
 import { toLocalIsoDate } from "@/lib/dates"
+
+function formatTimeRange(startIso: string, endIso: string | null | undefined): string {
+  const fmt = new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+  const startLabel = fmt.format(new Date(startIso))
+  if (!endIso) return startLabel
+  return `${startLabel}–${fmt.format(new Date(endIso))}`
+}
 
 export function FocusScheduleBar({
   isAuthenticated,
@@ -36,11 +47,39 @@ export function FocusScheduleBar({
     month: "short",
   }).format(new Date())
 
-  const focusTask = React.useMemo(() => {
+  const focusEntry = React.useMemo(() => {
     const tasks = dashboardQuery.data?.today_tasks ?? []
-    if (tasks.length === 0) return "Deep Work · Commit Sync"
+    if (tasks.length === 0) {
+      return { label: "Deep Work · Commit Sync", timeSlot: null as string | null }
+    }
+
+    const nowMs = Date.now()
+    const scheduled = tasks
+      .filter((t) => Boolean(t.scheduled_start))
+      .sort(
+        (a, b) =>
+          new Date(a.scheduled_start ?? 0).getTime() - new Date(b.scheduled_start ?? 0).getTime()
+      )
+
+    const activeSlot = scheduled.find((t) => {
+      const start = new Date(t.scheduled_start ?? 0).getTime()
+      const end = t.scheduled_end ? new Date(t.scheduled_end).getTime() : start + 60 * 60 * 1000
+      return start <= nowMs && nowMs <= end
+    })
+    const nextSlot = scheduled.find((t) => new Date(t.scheduled_start ?? 0).getTime() >= nowMs)
+    const picked = activeSlot ?? nextSlot ?? scheduled[0]
+    if (picked && picked.scheduled_start) {
+      return {
+        label: picked.title,
+        timeSlot: formatTimeRange(picked.scheduled_start, picked.scheduled_end),
+      }
+    }
+
     const urgent = tasks.find((t) => t.priority === "urgent" || t.priority === "high")
-    return (urgent ?? tasks[0])?.title ?? "Deep Work · Commit Sync"
+    return {
+      label: (urgent ?? tasks[0])?.title ?? "Deep Work · Commit Sync",
+      timeSlot: null as string | null,
+    }
   }, [dashboardQuery.data])
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0")
@@ -56,11 +95,19 @@ export function FocusScheduleBar({
         </span>
       </div>
 
-      {/* Warm orange focus track matching Image 1 */}
+      {/* Warm orange focus track */}
       <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-full bg-gradient-to-r from-[#ff9830] to-[#ffb24c] px-2.5 py-1 text-[11px] text-neutral-950">
-        <span className="truncate font-semibold" title={focusTask}>
-          {focusTask}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {focusEntry.timeSlot && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-black/15 px-2 py-0.5 font-mono text-[10px] font-bold">
+              <ClockIcon className="size-3" />
+              {focusEntry.timeSlot}
+            </span>
+          )}
+          <span className="truncate font-semibold" title={focusEntry.label}>
+            {focusEntry.label}
+          </span>
+        </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           <Button

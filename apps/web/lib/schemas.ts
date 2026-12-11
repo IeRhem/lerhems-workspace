@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const HHMM_RE = /^\d{2}:\d{2}$/
 
 export const goalFormSchema = z
   .object({
@@ -9,6 +10,7 @@ export const goalFormSchema = z
       .trim()
       .min(1, "Goal title is required")
       .max(240, "Title must be 240 characters or less"),
+    description: z.string().max(1000, "Description must be 1000 characters or less"),
     horizon: z.enum(["yearly", "monthly", "weekly", "daily"]),
     parent_id: z.string(),
     metric_type: z.enum(["rollup", "boolean", "numeric"]),
@@ -16,6 +18,7 @@ export const goalFormSchema = z
     priority: z.enum(["low", "medium", "high", "urgent"]),
     period_start: z.string().regex(ISO_DATE_RE, "Select a start date"),
     period_end: z.string().regex(ISO_DATE_RE, "Select an end date"),
+    is_public: z.boolean(),
   })
   .superRefine((data, ctx) => {
     if (data.metric_type === "numeric") {
@@ -61,19 +64,68 @@ export const projectFormSchema = z.object({
 
 export type ProjectFormValues = z.infer<typeof projectFormSchema>
 
-export const projectTaskFormSchema = z.object({
+export const projectEditFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Project name is required")
+    .max(140, "Name must be 140 characters or less"),
+  description: z.string().max(500, "Description must be 500 characters or less"),
+  accent_color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Select a valid hex accent color"),
+  status: z.enum(["active", "paused", "completed", "archived"]),
+  is_public: z.boolean(),
+})
+
+export type ProjectEditFormValues = z.infer<typeof projectEditFormSchema>
+
+export const milestoneFormSchema = z.object({
   title: z
     .string()
     .trim()
-    .min(1, "Task title is required")
+    .min(1, "Milestone title is required")
     .max(240, "Title must be 240 characters or less"),
   description: z.string().max(1000, "Description must be 1000 characters or less"),
-  priority: z.enum(["low", "medium", "high", "urgent"]),
-  due_date: z
+  reached_at: z
     .string()
-    .refine((val) => val === "" || ISO_DATE_RE.test(val), "Invalid due date"),
-  linked_goal_id: z.string(),
+    .refine((val) => val === "" || ISO_DATE_RE.test(val), "Invalid target date"),
 })
+
+export type MilestoneFormValues = z.infer<typeof milestoneFormSchema>
+
+export const projectTaskFormSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(1, "Task title is required")
+      .max(240, "Title must be 240 characters or less"),
+    description: z.string().max(1000, "Description must be 1000 characters or less"),
+    priority: z.enum(["low", "medium", "high", "urgent"]),
+    due_date: z
+      .string()
+      .refine((val) => val === "" || ISO_DATE_RE.test(val), "Invalid due date"),
+    scheduled_start_time: z
+      .string()
+      .refine((val) => val === "" || HHMM_RE.test(val), "Use HH:MM time"),
+    scheduled_end_time: z
+      .string()
+      .refine((val) => val === "" || HHMM_RE.test(val), "Use HH:MM time"),
+    linked_goal_id: z.string(),
+    milestone_id: z.string(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.scheduled_start_time &&
+      data.scheduled_end_time &&
+      data.scheduled_end_time <= data.scheduled_start_time
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["scheduled_end_time"],
+        message: "End time must be after start time",
+      })
+    }
+  })
 
 export type ProjectTaskFormValues = z.infer<typeof projectTaskFormSchema>
 
@@ -113,3 +165,9 @@ export const commandQuickCaptureSchema = z.object({
 })
 
 export type CommandQuickCaptureValues = z.infer<typeof commandQuickCaptureSchema>
+
+export const deleteAccountSchema = z.object({
+  confirm_username: z.string().trim().min(1, "Type your GitHub username to confirm"),
+})
+
+export type DeleteAccountFormValues = z.infer<typeof deleteAccountSchema>

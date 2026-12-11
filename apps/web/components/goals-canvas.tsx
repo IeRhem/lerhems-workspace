@@ -29,6 +29,7 @@ import {
   ArrowUpRightIcon,
   CancelIcon,
   CheckIcon,
+  EditIcon,
   PlusIcon,
 } from "@/components/icons"
 import { apiClient } from "@/lib/api"
@@ -41,6 +42,7 @@ type GoalFlowData = {
   isStepping: boolean
   onToggleDone: (goal: GoalTreeNode) => void
   onNumericStep: (goal: GoalTreeNode, delta: number) => void
+  onEditGoal: (goal: GoalTreeNode) => void
   onDeleteGoal: (goalId: string) => void
 }
 
@@ -70,7 +72,7 @@ const HORIZON_DOT: Record<string, { dot: string; indicator: string; glow: string
 }
 
 function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
-  const { goal, isAuthenticated, isStepping, onToggleDone, onNumericStep, onDeleteGoal } = data
+  const { goal, isAuthenticated, isStepping, onToggleDone, onNumericStep, onEditGoal, onDeleteGoal } = data
   const style = HORIZON_DOT[goal.horizon] ?? {
     dot: "bg-[#e2ff54]",
     indicator: "[&_[data-slot=progress-indicator]]:bg-[#e2ff54]",
@@ -169,16 +171,28 @@ function GoalCardNode({ data }: NodeProps<GoalFlowNodeType>) {
                 )}
               </Button>
               {isAuthenticated && (
-                <Button
-                  type="button"
-                  size="icon-lg"
-                  variant="ghost"
-                  aria-label="Delete goal"
-                  onClick={() => onDeleteGoal(goal.id)}
-                  className="text-neutral-400 hover:bg-white/10 hover:text-rose-400"
-                >
-                  <CancelIcon />
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    size="icon-lg"
+                    variant="ghost"
+                    aria-label="Edit goal"
+                    onClick={() => onEditGoal(goal)}
+                    className="text-neutral-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <EditIcon />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-lg"
+                    variant="ghost"
+                    aria-label="Delete goal"
+                    onClick={() => onDeleteGoal(goal.id)}
+                    className="text-neutral-400 hover:bg-white/10 hover:text-rose-400"
+                  >
+                    <CancelIcon />
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -228,6 +242,7 @@ function buildGraphFromTree(
   steppingGoalIds: ReadonlySet<string> | undefined,
   onToggleDone: (goal: GoalTreeNode) => void,
   onNumericStep: (goal: GoalTreeNode, delta: number) => void,
+  onEditGoal: (goal: GoalTreeNode) => void,
   onDeleteGoal: (goalId: string) => void,
   ignoreSavedCoords = false
 ): { nodes: GoalFlowNodeType[]; edges: Edge[] } {
@@ -264,6 +279,7 @@ function buildGraphFromTree(
         isStepping: Boolean(steppingGoalIds?.has(node.id)),
         onToggleDone,
         onNumericStep,
+        onEditGoal,
         onDeleteGoal,
       },
     })
@@ -294,6 +310,7 @@ export function GoalsCanvas({
   steppingGoalIds,
   onToggleDone,
   onNumericStep,
+  onEditGoal,
   onDeleteGoal,
   onFocusCreateForm,
   onRefresh,
@@ -303,6 +320,7 @@ export function GoalsCanvas({
   steppingGoalIds?: ReadonlySet<string>
   onToggleDone: (goal: GoalTreeNode) => void
   onNumericStep: (goal: GoalTreeNode, delta: number) => void
+  onEditGoal: (goal: GoalTreeNode) => void
   onDeleteGoal: (goalId: string) => void
   onFocusCreateForm: () => void
   onRefresh: () => Promise<void>
@@ -319,6 +337,7 @@ export function GoalsCanvas({
     steppingGoalIds,
     onToggleDone,
     onNumericStep,
+    onEditGoal,
     onDeleteGoal,
   })
   React.useEffect(() => {
@@ -326,9 +345,10 @@ export function GoalsCanvas({
       steppingGoalIds,
       onToggleDone,
       onNumericStep,
+      onEditGoal,
       onDeleteGoal,
     }
-  }, [steppingGoalIds, onToggleDone, onNumericStep, onDeleteGoal])
+  }, [steppingGoalIds, onToggleDone, onNumericStep, onEditGoal, onDeleteGoal])
 
   // Rebuild positions and edges only when tree data or auth status changes.
   React.useEffect(() => {
@@ -339,6 +359,7 @@ export function GoalsCanvas({
       handlers.steppingGoalIds,
       handlers.onToggleDone,
       handlers.onNumericStep,
+      handlers.onEditGoal,
       handlers.onDeleteGoal,
       false
     )
@@ -357,11 +378,12 @@ export function GoalsCanvas({
           isStepping: Boolean(steppingGoalIds?.has(n.id)),
           onToggleDone,
           onNumericStep,
+          onEditGoal,
           onDeleteGoal,
         },
       }))
     )
-  }, [isAuthenticated, steppingGoalIds, onToggleDone, onNumericStep, onDeleteGoal, setNodes])
+  }, [isAuthenticated, steppingGoalIds, onToggleDone, onNumericStep, onEditGoal, onDeleteGoal, setNodes])
 
   const handleNodeDragStop: OnNodeDrag<GoalFlowNodeType> = async (_, node) => {
     if (!isAuthenticated) return
@@ -393,6 +415,7 @@ export function GoalsCanvas({
       steppingGoalIds,
       onToggleDone,
       onNumericStep,
+      onEditGoal,
       onDeleteGoal,
       true
     )

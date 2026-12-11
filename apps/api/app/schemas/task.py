@@ -22,6 +22,7 @@ class TaskCreate(BaseModel):
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -33,6 +34,7 @@ class TaskUpdate(BaseModel):
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
 

@@ -37,7 +37,17 @@ import {
   WeekCalendarWidget,
 } from "@/components/bento-widgets"
 import { DatePicker } from "@/components/date-picker"
-import { ArrowRightIcon, ArrowUpRightIcon, BellIcon, PlusIcon } from "@/components/icons"
+import {
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  BellIcon,
+  CancelIcon,
+  CheckIcon,
+  GitCommitIcon,
+  PlusIcon,
+  SparklesIcon,
+  TargetGraphIcon,
+} from "@/components/icons"
 import { NotchedCard } from "@/components/notched-card"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
@@ -240,6 +250,13 @@ function FiveDotMeter({ percent }: { percent: number }) {
   )
 }
 
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  access_denied: "GitHub sign-in was cancelled. Click Login with GitHub whenever you are ready.",
+  invalid_state: "Your sign-in session expired. Please try logging in with GitHub again.",
+  oauth_failed: "Could not complete GitHub authentication. Please retry in a moment.",
+  oauth_not_configured: "GitHub OAuth is not configured on this server.",
+}
+
 export function WorkspaceDashboard() {
   const queryClient = useQueryClient()
   const [projectFilter, setProjectFilter] = React.useState<"all" | "active" | "synced" | "public">(
@@ -250,6 +267,27 @@ export function WorkspaceDashboard() {
   >("all")
   const [dismissedPreviewIds, setDismissedPreviewIds] = React.useState<string[]>([])
   const [showQuickTask, setShowQuickTask] = React.useState(false)
+  const [showInteractivePreview, setShowInteractivePreview] = React.useState(true)
+  const [authErrorCode, setAuthErrorCode] = React.useState<string | null>(null)
+  const [onboardingDismissed, setOnboardingDismissed] = React.useState(false)
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const err = params.get("auth_error")
+    if (err) {
+      setAuthErrorCode(err)
+      params.delete("auth_error")
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`
+      window.history.replaceState({}, "", nextUrl)
+    }
+    try {
+      if (window.localStorage.getItem("workspace.onboardingDismissed") === "1") {
+        setOnboardingDismissed(true)
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, [])
 
   const quickForm = useForm<QuickTaskFormValues>({
     resolver: zodResolver(quickTaskFormSchema),
@@ -275,6 +313,7 @@ export function WorkspaceDashboard() {
   })
 
   const isAuthenticated = Boolean(authQuery.data?.authenticated)
+  const githubConnected = Boolean(authQuery.data?.github_connected)
   const localToday = toLocalIsoDate()
 
   const dashboardQuery = useQuery({
@@ -284,6 +323,16 @@ export function WorkspaceDashboard() {
       const { data, error } = await apiClient.GET("/api/v1/dashboard", {
         params: { query: { local_date: localToday } },
       })
+      if (error) throw error
+      return data
+    },
+  })
+
+  const goalsQuery = useQuery({
+    queryKey: ["goals-list"],
+    enabled: isAuthenticated,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/goals")
       if (error) throw error
       return data
     },
@@ -424,15 +473,174 @@ export function WorkspaceDashboard() {
     setShowQuickTask(false)
   }
 
+  const needsOnboarding =
+    isAuthenticated &&
+    !onboardingDismissed &&
+    dashboardQuery.isSuccess &&
+    goalsQuery.isSuccess &&
+    (authProjects.length === 0 || (goalsQuery.data ?? []).length === 0)
+
+  const hasLinkedRepo = authProjects.some((p) => p.repos.length > 0)
+  const hasGoals = (goalsQuery.data ?? []).length > 0
+
+  function dismissOnboarding() {
+    setOnboardingDismissed(true)
+    try {
+      window.localStorage.setItem("workspace.onboardingDismissed", "1")
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }
+
   return (
     <WorkspaceShell>
       <div className="flex flex-col gap-7">
+        {authErrorCode && (
+          <Card className="border-destructive/30 bg-destructive/10 text-destructive flex-row items-center justify-between gap-3 rounded-2xl px-4 py-3">
+            <p className="text-xs font-medium">
+              {AUTH_ERROR_MESSAGES[authErrorCode] ?? AUTH_ERROR_MESSAGES.oauth_failed}
+            </p>
+            <Button
+              type="button"
+              size="icon-lg"
+              variant="ghost"
+              aria-label="Dismiss auth notice"
+              onClick={() => setAuthErrorCode(null)}
+              className="rounded-full"
+            >
+              <CancelIcon />
+            </Button>
+          </Card>
+        )}
+
+        {!isAuthenticated && (
+          <Card className="relative overflow-hidden rounded-[28px] border-white/10 bg-gradient-to-br from-[#16181f] via-[#121318] to-[#1a1814] p-6 text-white md:p-8">
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-2xl space-y-3">
+                <Badge className="bg-[#ff9c38]/20 text-[#ff9c38]">
+                  <SparklesIcon className="size-3.5" />
+                  Proof-of-Work Project &amp; Goal Tracker
+                </Badge>
+                <h1 className="font-heading text-3xl font-extrabold tracking-tight md:text-4xl">
+                  Ship code on GitHub. Watch your tasks &amp; yearly goals complete themselves.
+                </h1>
+                <p className="text-sm text-neutral-300">
+                  Link your repositories for instant commit &amp; PR verification with Gemini
+                  Flash, break down Yearly goals to Daily actions, and publish live roadmaps at{" "}
+                  <code className="font-mono text-[#e2ff54]">/p/[slug]</code>.
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button
+                    size="lg"
+                    nativeButton={false}
+                    render={<a href="/api/v1/auth/github/login" />}
+                    className="rounded-full bg-[#e2ff54] font-bold text-neutral-950 hover:bg-[#d5f445]"
+                  >
+                    Login with GitHub
+                    <ArrowRightIcon />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    onClick={() => setShowInteractivePreview((prev) => !prev)}
+                    className="rounded-full border-white/20 bg-white/5 text-white hover:bg-white/15"
+                  >
+                    {showInteractivePreview ? "Hide Interactive Preview" : "Explore Interactive Preview"}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-3 lg:w-[420px] lg:grid-cols-1">
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 text-xs">
+                  <div className="flex items-center gap-2 font-semibold text-[#e2ff54]">
+                    <GitCommitIcon className="size-4" />
+                    Two-Tier Commit Sync
+                  </div>
+                  <p className="mt-1 text-neutral-300">
+                    Deterministic key matching plus Gemini semantic review &amp; merge milestones.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 text-xs">
+                  <div className="flex items-center gap-2 font-semibold text-[#ff9c38]">
+                    <TargetGraphIcon className="size-4" />
+                    Yearly → Daily Cascade
+                  </div>
+                  <p className="mt-1 text-neutral-300">
+                    Connect 12-month ambitions directly to weekly sprints and daily check-ins.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </Card>
+        )}
+
+        {needsOnboarding && (
+          <Card className="border-primary/25 bg-primary/5 gap-4 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-base font-bold">Getting Started Checklist</h2>
+                <p className="text-muted-foreground text-xs">
+                  Complete these three steps to activate automated GitHub commit verification.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="lg"
+                variant="ghost"
+                onClick={dismissOnboarding}
+                className="rounded-full"
+              >
+                Dismiss
+              </Button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="border-border bg-card flex items-center justify-between rounded-xl border p-3 text-xs">
+                <span className="font-medium">1. Connect GitHub</span>
+                <Badge
+                  variant="outline"
+                  className="border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                >
+                  <CheckIcon />
+                  Done
+                </Badge>
+              </div>
+              <Link
+                href="/projects"
+                className="border-border bg-card hover:bg-muted flex items-center justify-between rounded-xl border p-3 text-xs transition-colors"
+              >
+                <span className="font-medium">2. Create project &amp; link repo</span>
+                <Badge variant={hasLinkedRepo ? "default" : "secondary"}>
+                  {hasLinkedRepo ? "Done" : "Open"}
+                </Badge>
+              </Link>
+              <Link
+                href="/goals"
+                className="border-border bg-card hover:bg-muted flex items-center justify-between rounded-xl border p-3 text-xs transition-colors"
+              >
+                <span className="font-medium">3. Set your yearly goal</span>
+                <Badge variant={hasGoals ? "default" : "secondary"}>
+                  {hasGoals ? "Done" : "Open"}
+                </Badge>
+              </Link>
+            </div>
+          </Card>
+        )}
+
+        {(isAuthenticated || showInteractivePreview) && (
+        <>
         {/* Hero Header Row matching Image 1 */}
         <section className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-4">
-            <h1 className="font-heading text-3xl font-extrabold tracking-tight uppercase md:text-4xl">
-              W<span className="text-[#ff9c38]">O</span>RKSPACE
-            </h1>
+            {isAuthenticated ? (
+              <h1 className="font-heading text-3xl font-extrabold tracking-tight uppercase md:text-4xl">
+                W<span className="text-[#ff9c38]">O</span>RKSPACE
+              </h1>
+            ) : (
+              <h2 className="font-heading text-3xl font-extrabold tracking-tight uppercase md:text-4xl">
+                W<span className="text-[#ff9c38]">O</span>RKSPACE
+              </h2>
+            )}
             <Button
               type="button"
               size="lg"
@@ -444,8 +652,19 @@ export function WorkspaceDashboard() {
             </Button>
             {!isAuthenticated && (
               <Badge variant="outline" className="h-6 px-3 text-[11px]">
-                Preview Mode · Sign in with GitHub to sync live repos
+                Preview Mode · Sample Workspace Data
               </Badge>
+            )}
+            {isAuthenticated && !githubConnected && (
+              <Button
+                size="lg"
+                variant="outline"
+                nativeButton={false}
+                render={<a href="/api/v1/auth/github/login" />}
+                className="rounded-full"
+              >
+                Connect GitHub
+              </Button>
             )}
           </div>
 
@@ -1046,6 +1265,20 @@ export function WorkspaceDashboard() {
             })}
           </div>
         </section>
+        </>
+        )}
+
+        <footer className="border-border text-muted-foreground flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs">
+          <span>Workspace · Proof-of-Work Project &amp; Goal Manager</span>
+          <div className="flex items-center gap-4">
+            <Link href="/privacy" className="hover:text-foreground hover:underline">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-foreground hover:underline">
+              Terms of Service
+            </Link>
+          </div>
+        </footer>
       </div>
     </WorkspaceShell>
   )

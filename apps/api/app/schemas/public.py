@@ -25,6 +25,15 @@ class PublicTaskRead(BaseModel):
     completed_at: datetime | None = None
 
 
+class PublicMilestoneRead(BaseModel):
+    title: str
+    description: str | None = None
+    source: str
+    reached_at: datetime | None = None
+    task_count: int = 0
+    completed_task_count: int = 0
+
+
 class PublicProjectRoadmap(BaseModel):
     name: str
     key_prefix: str
@@ -37,6 +46,7 @@ class PublicProjectRoadmap(BaseModel):
     completed_tasks: int
     progress_percent: float
     tasks: list[PublicTaskRead] = []
+    milestones: list[PublicMilestoneRead] = []
 
 
 class PublicGoalNode(BaseModel):

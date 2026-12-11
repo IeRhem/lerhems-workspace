@@ -116,6 +116,18 @@ class RepoWebhookSetupResponse(BaseModel):
     github_webhook_id: int | None = None
 
 
+class ProjectMilestoneCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    description: str | None = None
+    reached_at: datetime | None = None
+
+
+class ProjectMilestoneUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    description: str | None = None
+    reached_at: datetime | None = None
+
+
 class ProjectMilestoneRead(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID

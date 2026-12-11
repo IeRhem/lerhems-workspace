@@ -25,7 +25,9 @@ from app.models.user import GitHubInstallation, User
 from app.schemas.commit import CommitEventRead, GitHubRepoOption
 from app.schemas.project import (
     ProjectCreate,
+    ProjectMilestoneCreate,
     ProjectMilestoneRead,
+    ProjectMilestoneUpdate,
     ProjectRead,
     ProjectRepoAttach,
     ProjectRepoRead,
@@ -500,24 +502,46 @@ async def get_project_sync_job(
 @router.get("/{project_id}/commits", response_model=list[CommitEventRead])
 async def list_project_commits(
     project_id: uuid.UUID,
-    limit: int = Query(default=1000, ge=1, le=5000),
+    limit: int = Query(default=100, ge=1, le=5000),
+    offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CommitEventRead]:
-    """List all synced GitHub commits across the repos attached to a project (newest first)."""
+    """List synced GitHub commits across a project's repos (newest first) with pagination."""
     project = await _get_owned_project(project_id, current_user.id, db)
     repo_ids = [repo.id for repo in project.repos]
     if not repo_ids:
         return []
 
-    stmt = (
-        select(CommitEvent)
-        .where(CommitEvent.project_repo_id.in_(repo_ids))
-        .order_by(CommitEvent.committed_at.desc())
-        .limit(limit)
-    )
+    stmt = select(CommitEvent).where(CommitEvent.project_repo_id.in_(repo_ids))
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        stmt = stmt.where(
+            CommitEvent.message.ilike(term)
+            | CommitEvent.author_name.ilike(term)
+            | CommitEvent.sha.ilike(term)
+        )
+    stmt = stmt.order_by(CommitEvent.committed_at.desc()).offset(offset).limit(limit)
     commits = (await db.execute(stmt)).scalars().all()
     return [CommitEventRead.model_validate(c) for c in commits]
+
+
+def _serialize_milestone(m: ProjectMilestone) -> ProjectMilestoneRead:
+    return ProjectMilestoneRead(
+        id=m.id,
+        project_id=m.project_id,
+        commit_event_id=m.commit_event_id,
+        title=m.title,
+        description=m.description,
+        source=m.source,
+        reached_at=m.reached_at,
+        created_at=m.created_at,
+        commit_sha=m.commit_event.sha if m.commit_event else m.source_commit_sha,
+        commit_url=m.commit_event.html_url if m.commit_event else None,
+        task_count=len(m.tasks),
+        completed_task_count=sum(1 for t in m.tasks if t.status == "done"),
+    )
 
 
 @router.get("/{project_id}/milestones", response_model=list[ProjectMilestoneRead])
@@ -526,7 +550,7 @@ async def list_project_milestones(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ProjectMilestoneRead]:
-    """List project milestones (merges) newest first, with task completion counts."""
+    """List project milestones newest first, with task completion counts."""
     project = await _get_owned_project(project_id, current_user.id, db)
     stmt = (
         select(ProjectMilestone)
@@ -535,20 +559,81 @@ async def list_project_milestones(
         .order_by(ProjectMilestone.reached_at.desc(), ProjectMilestone.created_at.desc())
     )
     milestones = (await db.execute(stmt)).scalars().all()
-    return [
-        ProjectMilestoneRead(
-            id=m.id,
-            project_id=m.project_id,
-            commit_event_id=m.commit_event_id,
-            title=m.title,
-            description=m.description,
-            source=m.source,
-            reached_at=m.reached_at,
-            created_at=m.created_at,
-            commit_sha=m.commit_event.sha if m.commit_event else m.source_commit_sha,
-            commit_url=m.commit_event.html_url if m.commit_event else None,
-            task_count=len(m.tasks),
-            completed_task_count=sum(1 for t in m.tasks if t.status == "done"),
-        )
-        for m in milestones
-    ]
+    return [_serialize_milestone(m) for m in milestones]
+
+
+@router.post(
+    "/{project_id}/milestones",
+    response_model=ProjectMilestoneRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_project_milestone(
+    project_id: uuid.UUID,
+    payload: ProjectMilestoneCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectMilestoneRead:
+    """Create a manual milestone for a project."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    milestone = ProjectMilestone(
+        project_id=project.id,
+        title=payload.title,
+        description=payload.description,
+        source="manual",
+        reached_at=payload.reached_at,
+    )
+    db.add(milestone)
+    await db.commit()
+    stmt = (
+        select(ProjectMilestone)
+        .options(selectinload(ProjectMilestone.commit_event), selectinload(ProjectMilestone.tasks))
+        .where(ProjectMilestone.id == milestone.id)
+    )
+    reloaded = (await db.execute(stmt)).scalar_one()
+    return _serialize_milestone(reloaded)
+
+
+@router.patch("/{project_id}/milestones/{milestone_id}", response_model=ProjectMilestoneRead)
+async def update_project_milestone(
+    project_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    payload: ProjectMilestoneUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectMilestoneRead:
+    """Update a project milestone's title, description, or reached date."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    stmt = (
+        select(ProjectMilestone)
+        .options(selectinload(ProjectMilestone.commit_event), selectinload(ProjectMilestone.tasks))
+        .where(ProjectMilestone.id == milestone_id, ProjectMilestone.project_id == project.id)
+    )
+    milestone = (await db.execute(stmt)).scalar_one_or_none()
+    if milestone is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found")
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(milestone, field, value)
+    await db.commit()
+    reloaded = (await db.execute(stmt)).scalar_one()
+    return _serialize_milestone(reloaded)
+
+
+@router.delete("/{project_id}/milestones/{milestone_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_project_milestone(
+    project_id: uuid.UUID,
+    milestone_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a project milestone (detaches linked tasks)."""
+    project = await _get_owned_project(project_id, current_user.id, db)
+    stmt = select(ProjectMilestone).where(
+        ProjectMilestone.id == milestone_id,
+        ProjectMilestone.project_id == project.id,
+    )
+    milestone = (await db.execute(stmt)).scalar_one_or_none()
+    if milestone is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found")
+    await db.delete(milestone)
+    await db.commit()

@@ -26,12 +26,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
+import { Switch } from "@workspace/ui/components/switch"
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
 import { DatePicker } from "@/components/date-picker"
 import { GoalsCanvas } from "@/components/goals-canvas"
 import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
-import { PlusIcon, RefreshIcon } from "@/components/icons"
+import { EditIcon, PlusIcon, RefreshIcon } from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { toLocalIsoDate } from "@/lib/dates"
@@ -103,7 +104,8 @@ export function GoalsManager() {
   const [surface, setSurface] = React.useState<"canvas" | "roadmap">("canvas")
   const initialRange = React.useMemo(() => defaultPeriodForHorizon("yearly"), [])
   const [banner, setBanner] = React.useState<string | null>(null)
-  const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
+  const [goalDialogOpen, setGoalDialogOpen] = React.useState(false)
+  const [editingGoal, setEditingGoal] = React.useState<GoalTreeNode | null>(null)
   const [steppingGoalIds, setSteppingGoalIds] = React.useState<Set<string>>(() => new Set())
   const pendingValueByGoalRef = React.useRef<Map<string, number>>(new Map())
   const stepChainByGoalRef = React.useRef<Map<string, Promise<void>>>(new Map())
@@ -111,6 +113,7 @@ export function GoalsManager() {
   const getDefaultGoalValues = React.useCallback(
     (): GoalFormValues => ({
       title: "",
+      description: "",
       horizon: "yearly",
       parent_id: "none",
       metric_type: "rollup",
@@ -118,6 +121,7 @@ export function GoalsManager() {
       priority: "medium",
       period_start: initialRange.start,
       period_end: initialRange.end,
+      is_public: false,
     }),
     [initialRange]
   )
@@ -156,13 +160,47 @@ export function GoalsManager() {
   )
 
   const parentCandidates = React.useMemo(() => {
-    const flat = flattenAllGoals(treeNodes).filter((g) => g.horizon !== "daily")
+    const flat = flattenAllGoals(treeNodes).filter(
+      (g) => g.horizon !== "daily" && g.id !== editingGoal?.id
+    )
     const items: Record<string, string> = { none: "No parent (Root)" }
     for (const g of flat) {
       items[g.id] = `[${g.horizon.toUpperCase()}] ${g.title}`
     }
     return { list: flat, items }
-  }, [treeNodes])
+  }, [treeNodes, editingGoal?.id])
+
+  const openCreateGoalDialog = React.useCallback(() => {
+    setEditingGoal(null)
+    form.reset(getDefaultGoalValues())
+    setGoalDialogOpen(true)
+  }, [form, getDefaultGoalValues])
+
+  const openEditGoalDialog = React.useCallback(
+    (goal: GoalTreeNode) => {
+      setEditingGoal(goal)
+      form.reset({
+        title: goal.title,
+        description: goal.description ?? "",
+        horizon: goal.horizon,
+        parent_id: goal.parent_id ?? "none",
+        metric_type: goal.metric_type,
+        target_value: goal.target_value != null ? String(goal.target_value) : "12",
+        priority: goal.priority,
+        period_start: goal.period_start,
+        period_end: goal.period_end,
+        is_public: goal.is_public,
+      })
+      setGoalDialogOpen(true)
+    },
+    [form]
+  )
+
+  const closeGoalDialog = React.useCallback(() => {
+    setGoalDialogOpen(false)
+    setEditingGoal(null)
+    form.reset(getDefaultGoalValues())
+  }, [form, getDefaultGoalValues])
 
   function handleHorizonChange(next: GoalHorizon) {
     form.setValue("horizon", next, { shouldValidate: true })
@@ -185,8 +223,35 @@ export function GoalsManager() {
     ])
   }
 
-  async function handleCreateGoal(values: GoalFormValues) {
+  async function handleSaveGoal(values: GoalFormValues) {
     if (!isAuthenticated) return
+    if (editingGoal) {
+      const { error } = await apiClient.PATCH("/api/v1/goals/{goal_id}", {
+        params: { path: { goal_id: editingGoal.id } },
+        body: {
+          parent_id: values.parent_id === "none" ? null : values.parent_id,
+          horizon: values.horizon,
+          period_start: values.period_start,
+          period_end: values.period_end,
+          title: values.title.trim(),
+          description: values.description.trim() || null,
+          metric_type: values.metric_type,
+          target_value:
+            values.metric_type === "numeric" ? Number(values.target_value) || 1 : null,
+          priority: values.priority,
+          is_public: values.is_public,
+        },
+      })
+      if (error) {
+        form.setError("root", { message: "Could not update goal. Check parent or date range." })
+        return
+      }
+      setBanner(`Updated goal "${values.title.trim()}".`)
+      closeGoalDialog()
+      await refreshGoals()
+      return
+    }
+
     const { error } = await apiClient.POST("/api/v1/goals", {
       body: {
         parent_id: values.parent_id === "none" ? null : values.parent_id,
@@ -194,13 +259,14 @@ export function GoalsManager() {
         period_start: values.period_start,
         period_end: values.period_end,
         title: values.title.trim(),
+        description: values.description.trim() || null,
         metric_type: values.metric_type,
         target_value:
           values.metric_type === "numeric" ? Number(values.target_value) || 1 : null,
         current_value: 0,
         status: "todo",
         priority: values.priority,
-        is_public: false,
+        is_public: values.is_public,
         sort_order: 0,
       },
     })
@@ -208,8 +274,7 @@ export function GoalsManager() {
       form.setError("root", { message: "Could not create goal. Please check your inputs." })
       return
     }
-    form.reset(getDefaultGoalValues())
-    setCreateDialogOpen(false)
+    closeGoalDialog()
     await refreshGoals()
   }
 
@@ -313,7 +378,7 @@ export function GoalsManager() {
                 <Button
                   size="lg"
                   className="rounded-full"
-                  onClick={() => setCreateDialogOpen(true)}
+                  onClick={openCreateGoalDialog}
                 >
                   <PlusIcon />
                   Add Goal
@@ -361,22 +426,23 @@ export function GoalsManager() {
 
         {isAuthenticated && (
           <Dialog
-            open={createDialogOpen}
+            open={goalDialogOpen}
             onOpenChange={(open) => {
-              setCreateDialogOpen(open)
-              if (!open) form.reset(getDefaultGoalValues())
+              if (open) setGoalDialogOpen(true)
+              else closeGoalDialog()
             }}
           >
             <DialogContent className="sm:max-w-lg">
               <DialogHeader>
-                <DialogTitle>Add Goal</DialogTitle>
+                <DialogTitle>{editingGoal ? "Edit Goal" : "Add Goal"}</DialogTitle>
                 <DialogDescription>
-                  Create a yearly, monthly, weekly, or daily goal and optionally nest it under a
-                  parent milestone.
+                  {editingGoal
+                    ? "Update this goal's horizon, target dates, parent link, or public visibility."
+                    : "Create a yearly, monthly, weekly, or daily goal and optionally nest it under a parent milestone."}
                 </DialogDescription>
               </DialogHeader>
 
-              <form onSubmit={form.handleSubmit(handleCreateGoal)} noValidate className="space-y-4">
+              <form onSubmit={form.handleSubmit(handleSaveGoal)} noValidate className="space-y-4">
                 <FieldGroup className="gap-3">
                   <Controller
                     control={form.control}
@@ -390,6 +456,24 @@ export function GoalsManager() {
                           autoFocus
                           aria-invalid={fieldState.invalid}
                           placeholder="e.g. Ship v1.0 public launch"
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+
+                  <Controller
+                    control={form.control}
+                    name="description"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="goal-description">Notes (optional)</FieldLabel>
+                        <Input
+                          {...field}
+                          id="goal-description"
+                          aria-invalid={fieldState.invalid}
+                          placeholder="Success criteria or motivation"
                           className="h-9 rounded-xl"
                         />
                         <FieldError errors={[fieldState.error]} />
@@ -600,6 +684,17 @@ export function GoalsManager() {
                       )}
                     />
                   </div>
+
+                  <Controller
+                    control={form.control}
+                    name="is_public"
+                    render={({ field }) => (
+                      <label className="border-border bg-background flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs">
+                        <span>Share publicly on /p/[slug]</span>
+                        <Switch checked={field.value} onCheckedChange={field.onChange} />
+                      </label>
+                    )}
+                  />
                 </FieldGroup>
 
                 {form.formState.errors.root && (
@@ -612,10 +707,7 @@ export function GoalsManager() {
                     size="lg"
                     variant="outline"
                     className="rounded-xl"
-                    onClick={() => {
-                      setCreateDialogOpen(false)
-                      form.reset(getDefaultGoalValues())
-                    }}
+                    onClick={closeGoalDialog}
                   >
                     Cancel
                   </Button>
@@ -625,8 +717,12 @@ export function GoalsManager() {
                     disabled={form.formState.isSubmitting}
                     className="rounded-xl"
                   >
-                    <PlusIcon />
-                    {form.formState.isSubmitting ? "Adding..." : "Add Goal"}
+                    {editingGoal ? <EditIcon /> : <PlusIcon />}
+                    {form.formState.isSubmitting
+                      ? "Saving..."
+                      : editingGoal
+                        ? "Save Changes"
+                        : "Add Goal"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -641,8 +737,9 @@ export function GoalsManager() {
             steppingGoalIds={steppingGoalIds}
             onToggleDone={handleToggleDone}
             onNumericStep={handleNumericStep}
+            onEditGoal={openEditGoalDialog}
             onDeleteGoal={handleDeleteGoal}
-            onFocusCreateForm={() => setCreateDialogOpen(true)}
+            onFocusCreateForm={openCreateGoalDialog}
             onRefresh={refreshGoals}
           />
         ) : (
@@ -650,6 +747,7 @@ export function GoalsManager() {
             treeNodes={treeNodes}
             isAuthenticated={isAuthenticated}
             onToggleDone={handleToggleDone}
+            onEditGoal={openEditGoalDialog}
             onDeleteGoal={handleDeleteGoal}
           />
         )}

@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.goal import Goal
-from app.models.project import CommitEvent, Project, ProjectTask, TaskCommitLink
+from app.models.project import CommitEvent, Project, ProjectMilestone, ProjectTask, TaskCommitLink
 from app.models.user import User
 from app.schemas.task import (
     PendingVerificationRead,
@@ -56,17 +56,27 @@ async def _get_owned_task_or_404(
 @router.get("/projects/{project_id}/tasks", response_model=list[TaskRead])
 async def list_project_tasks(
     project_id: uuid.UUID,
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[TaskRead]:
-    """List tasks for an owned project."""
+    """List tasks for an owned project with optional search and pagination."""
     await _get_owned_project_or_404(project_id, current_user.id, db)
     stmt = (
         select(ProjectTask)
         .options(selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event))
         .where(ProjectTask.project_id == project_id)
-        .order_by(ProjectTask.created_at.desc())
     )
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        stmt = stmt.where(
+            ProjectTask.title.ilike(term)
+            | ProjectTask.task_key.ilike(term)
+            | ProjectTask.description.ilike(term)
+        )
+    stmt = stmt.order_by(ProjectTask.created_at.desc()).offset(offset).limit(limit)
     tasks = (await db.execute(stmt)).scalars().all()
     return [TaskRead.model_validate(task) for task in tasks]
 
@@ -96,6 +106,17 @@ async def create_project_task(
                 detail="Linked goal not found",
             )
 
+    if payload.milestone_id is not None:
+        ms_stmt = select(ProjectMilestone.id).where(
+            ProjectMilestone.id == payload.milestone_id,
+            ProjectMilestone.project_id == project.id,
+        )
+        if (await db.execute(ms_stmt)).scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Milestone not found",
+            )
+
     completed_at = datetime.now(UTC) if payload.status == "done" else None
     completion_source = "manual" if payload.status == "done" else None
 
@@ -113,6 +134,7 @@ async def create_project_task(
             scheduled_start=payload.scheduled_start,
             scheduled_end=payload.scheduled_end,
             linked_goal_id=payload.linked_goal_id,
+            milestone_id=payload.milestone_id,
             completion_source=completion_source,
             completed_at=completed_at,
         ),
@@ -142,6 +164,17 @@ async def update_task(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Linked goal not found",
+            )
+
+    if "milestone_id" in updates and updates["milestone_id"] is not None:
+        ms_stmt = select(ProjectMilestone.id).where(
+            ProjectMilestone.id == updates["milestone_id"],
+            ProjectMilestone.project_id == task.project_id,
+        )
+        if (await db.execute(ms_stmt)).scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Milestone not found",
             )
 
     prev_status = task.status

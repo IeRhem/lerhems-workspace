@@ -102,9 +102,41 @@ async def update_goal(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> GoalRead:
-    """Update a personal goal's progress, status, or metadata."""
+    """Update a personal goal's progress, status, schedule, or hierarchy."""
     goal = await _get_owned_goal_or_404(goal_id, current_user.id, db)
     updates = payload.model_dump(exclude_unset=True)
+
+    if "parent_id" in updates and updates["parent_id"] is not None:
+        next_parent_id: uuid.UUID = updates["parent_id"]
+        if next_parent_id == goal.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Circular goal hierarchy is not allowed",
+            )
+        await _get_owned_goal_or_404(next_parent_id, current_user.id, db)
+
+        # Prevent cycles when reparenting under a descendant
+        all_stmt = select(Goal.id, Goal.parent_id).where(Goal.user_id == current_user.id)
+        parent_map = {row[0]: row[1] for row in (await db.execute(all_stmt)).all()}
+        cursor: uuid.UUID | None = next_parent_id
+        seen: set[uuid.UUID] = set()
+        while cursor is not None and cursor not in seen:
+            if cursor == goal.id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Circular goal hierarchy is not allowed",
+                )
+            seen.add(cursor)
+            cursor = parent_map.get(cursor)
+
+    next_start = updates.get("period_start", goal.period_start)
+    next_end = updates.get("period_end", goal.period_end)
+    if next_end < next_start:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="period_end must be on or after period_start",
+        )
+
     for field, value in updates.items():
         setattr(goal, field, value)
     if (

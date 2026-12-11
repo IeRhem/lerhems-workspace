@@ -4,20 +4,32 @@ import {
   ArrowUpRight01Icon,
   Calendar03Icon,
   Cancel01Icon,
+  Clock01Icon,
+  Copy01Icon,
   DashboardSquare01Icon,
   Delete02Icon,
+  Download01Icon,
+  FireIcon,
   Flag02Icon,
   Folder01Icon,
   GitBranchIcon as GitBranchHugeIcon,
   GitCommitIcon as GitCommitHugeIcon,
   GitMergeIcon as GitMergeHugeIcon,
+  GitPullRequestIcon as GitPullRequestHugeIcon,
   HierarchyCircle01Icon,
   Link01Icon,
+  Logout01Icon,
   Notification01Icon,
+  PencilEdit02Icon,
   PlusSignIcon,
   RefreshIcon as RefreshHugeIcon,
+  Search01Icon,
   Settings01Icon,
+  Shield01Icon,
+  SparklesIcon as SparklesHugeIcon,
   Tick02Icon,
+  UserGroupIcon,
+  WebhookIcon as WebhookHugeIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -223,6 +235,138 @@ export function GitCommitIcon({ className = "size-4" }: { className?: string }) 
   return (
     <HugeiconsIcon
       icon={GitCommitHugeIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function EditIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={PencilEdit02Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function SearchIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Search01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function ClockIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Clock01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function DownloadIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Download01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function ShieldIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Shield01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function LogOutIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Logout01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function SparklesIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={SparklesHugeIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function GitPullRequestIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={GitPullRequestHugeIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function FlameIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={FireIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function UsersIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={UserGroupIcon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function CopyIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={Copy01Icon}
+      strokeWidth={1.8}
+      className={className}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function WebhookIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <HugeiconsIcon
+      icon={WebhookHugeIcon}
       strokeWidth={1.8}
       className={className}
       aria-hidden="true"

@@ -9,7 +9,7 @@ import { Button } from "@workspace/ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Progress } from "@workspace/ui/components/progress"
 
-import { ArrowRightIcon } from "@/components/icons"
+import { ArrowRightIcon, MilestoneIcon } from "@/components/icons"
 import { WorkspaceLogo } from "@/components/workspace-logo"
 import { apiClient } from "@/lib/api"
 
@@ -172,6 +172,46 @@ export function PublicRoadmapView({ slug }: { slug: string }) {
                 </Card>
               ))}
             </div>
+
+            {roadmapQuery.data.data.milestones && roadmapQuery.data.data.milestones.length > 0 && (
+              <div className="space-y-3 pt-2">
+                <h2 className="font-heading text-lg font-bold tracking-tight">
+                  Milestones &amp; Releases
+                </h2>
+                <div className="space-y-2.5">
+                  {roadmapQuery.data.data.milestones.map((ms, idx) => (
+                    <Card
+                      key={`${ms.title}-${idx}`}
+                      className="flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/30 bg-amber-500/10 text-amber-400"
+                          >
+                            <MilestoneIcon className="size-3" />
+                            {ms.source}
+                          </Badge>
+                          {ms.reached_at && (
+                            <span className="text-muted-foreground font-mono">
+                              {new Date(ms.reached_at).toLocaleDateString()}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-semibold">{ms.title}</p>
+                        {ms.description && ms.description !== ms.title && (
+                          <p className="text-muted-foreground text-xs">{ms.description}</p>
+                        )}
+                      </div>
+                      <Badge variant="secondary" className="font-mono">
+                        {ms.completed_task_count}/{ms.task_count} tasks
+                      </Badge>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

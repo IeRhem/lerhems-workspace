@@ -36,6 +36,7 @@ import {
 } from "@workspace/ui/components/select"
 import { Switch } from "@workspace/ui/components/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { DatePicker } from "@/components/date-picker"
 import {
@@ -43,27 +44,41 @@ import {
   ArrowUpRightIcon,
   CancelIcon,
   CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  EditIcon,
   GitCommitIcon,
   GitMergeIcon,
   LinkIcon,
   MilestoneIcon,
   PlusIcon,
   RefreshIcon,
+  SearchIcon,
   TrashIcon,
+  WebhookIcon,
 } from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
-import { projectTaskFormSchema, type ProjectTaskFormValues } from "@/lib/schemas"
+import { toLocalIsoDate } from "@/lib/dates"
+import {
+  milestoneFormSchema,
+  projectEditFormSchema,
+  projectTaskFormSchema,
+  type MilestoneFormValues,
+  type ProjectEditFormValues,
+  type ProjectTaskFormValues,
+} from "@/lib/schemas"
 
 type ProjectStatus = components["schemas"]["ProjectRead"]["status"]
 type TaskStatus = components["schemas"]["TaskRead"]["status"]
 type PriorityLevel = components["schemas"]["TaskRead"]["priority"]
 type TaskRead = components["schemas"]["TaskRead"]
 type MilestoneRead = components["schemas"]["ProjectMilestoneRead"]
+type RepoWebhookSetupResponse = components["schemas"]["RepoWebhookSetupResponse"]
 type ProjectTab = "tasks" | "milestones" | "commits"
 
 const PROJECT_TABS: readonly ProjectTab[] = ["tasks", "milestones", "commits"]
-const RECENT_COMMITS_LIMIT = 1000
+const ACCENT_SWATCHES = ["#e2ff54", "#ff9c38", "#38bdf8", "#a855f7", "#10b981", "#f43f5e"] as const
 
 function isProjectTab(value: unknown): value is ProjectTab {
   return typeof value === "string" && (PROJECT_TABS as readonly string[]).includes(value)
@@ -73,12 +88,35 @@ function createHttpError(message: string, status: number): Error & { status: num
   return Object.assign(new Error(message), { status })
 }
 
+function isoToLocalHHMM(iso: string | null | undefined): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ""
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
+
+function buildIsoDateTime(baseDate: string, timeHHMM: string): string | null {
+  if (!timeHHMM.trim()) return null
+  const datePart = baseDate.trim() || toLocalIsoDate()
+  const dt = new Date(`${datePart}T${timeHHMM}:00`)
+  return Number.isNaN(dt.getTime()) ? null : dt.toISOString()
+}
+
 const DEFAULT_TASK_FORM_VALUES: ProjectTaskFormValues = {
   title: "",
   description: "",
   priority: "medium",
   due_date: "",
+  scheduled_start_time: "",
+  scheduled_end_time: "",
   linked_goal_id: "none",
+  milestone_id: "none",
+}
+
+const DEFAULT_MILESTONE_FORM_VALUES: MilestoneFormValues = {
+  title: "",
+  description: "",
+  reached_at: "",
 }
 
 const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
@@ -115,6 +153,22 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const [unlinking, setUnlinking] = React.useState(false)
   const [unlinkError, setUnlinkError] = React.useState<string | null>(null)
   const [taskDialogOpen, setTaskDialogOpen] = React.useState(false)
+  const [editingTask, setEditingTask] = React.useState<TaskRead | null>(null)
+  const [editProjectOpen, setEditProjectOpen] = React.useState(false)
+  const [milestoneDialogOpen, setMilestoneDialogOpen] = React.useState(false)
+  const [editingMilestone, setEditingMilestone] = React.useState<MilestoneRead | null>(null)
+  const [webhookDialogRepo, setWebhookDialogRepo] = React.useState<{
+    id: string
+    fullName: string
+  } | null>(null)
+  const [webhookSetup, setWebhookSetup] = React.useState<RepoWebhookSetupResponse | null>(null)
+  const [webhookLoading, setWebhookLoading] = React.useState(false)
+  const [webhookError, setWebhookError] = React.useState<string | null>(null)
+  const [copiedWebhookSecret, setCopiedWebhookSecret] = React.useState(false)
+  const [taskSearch, setTaskSearch] = React.useState("")
+  const [taskLimit, setTaskLimit] = React.useState(100)
+  const [commitSearch, setCommitSearch] = React.useState("")
+  const [commitLimit, setCommitLimit] = React.useState(50)
   const [repoSearch, setRepoSearch] = React.useState("")
   const [syncing, setSyncing] = React.useState(false)
   const [banner, setBanner] = React.useState<{ tone: "info" | "error"; text: string } | null>(null)
@@ -124,10 +178,76 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     defaultValues: DEFAULT_TASK_FORM_VALUES,
   })
 
+  const projectEditForm = useForm<ProjectEditFormValues>({
+    resolver: zodResolver(projectEditFormSchema),
+    defaultValues: {
+      name: "",
+      description: "",
+      accent_color: "#e2ff54",
+      status: "active",
+      is_public: false,
+    },
+  })
+
+  const milestoneForm = useForm<MilestoneFormValues>({
+    resolver: zodResolver(milestoneFormSchema),
+    defaultValues: DEFAULT_MILESTONE_FORM_VALUES,
+  })
+
   const closeTaskDialog = React.useCallback(() => {
     setTaskDialogOpen(false)
+    setEditingTask(null)
     taskForm.reset(DEFAULT_TASK_FORM_VALUES)
   }, [taskForm])
+
+  const openCreateTaskDialog = React.useCallback(() => {
+    setEditingTask(null)
+    taskForm.reset(DEFAULT_TASK_FORM_VALUES)
+    setTaskDialogOpen(true)
+  }, [taskForm])
+
+  const openEditTaskDialog = React.useCallback(
+    (task: TaskRead) => {
+      setEditingTask(task)
+      taskForm.reset({
+        title: task.title,
+        description: task.description ?? "",
+        priority: task.priority,
+        due_date: task.due_date ?? "",
+        scheduled_start_time: isoToLocalHHMM(task.scheduled_start),
+        scheduled_end_time: isoToLocalHHMM(task.scheduled_end),
+        linked_goal_id: task.linked_goal_id ?? "none",
+        milestone_id: task.milestone_id ?? "none",
+      })
+      setTaskDialogOpen(true)
+    },
+    [taskForm]
+  )
+
+  const closeMilestoneDialog = React.useCallback(() => {
+    setMilestoneDialogOpen(false)
+    setEditingMilestone(null)
+    milestoneForm.reset(DEFAULT_MILESTONE_FORM_VALUES)
+  }, [milestoneForm])
+
+  const openCreateMilestoneDialog = React.useCallback(() => {
+    setEditingMilestone(null)
+    milestoneForm.reset(DEFAULT_MILESTONE_FORM_VALUES)
+    setMilestoneDialogOpen(true)
+  }, [milestoneForm])
+
+  const openEditMilestoneDialog = React.useCallback(
+    (milestone: MilestoneRead) => {
+      setEditingMilestone(milestone)
+      milestoneForm.reset({
+        title: milestone.title,
+        description: milestone.description ?? "",
+        reached_at: milestone.reached_at ? milestone.reached_at.slice(0, 10) : "",
+      })
+      setMilestoneDialogOpen(true)
+    },
+    [milestoneForm]
+  )
 
   const authQuery = useQuery({
     queryKey: ["auth-me"],
@@ -160,11 +280,18 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   })
 
   const tasksQuery = useQuery({
-    queryKey: ["project-tasks", projectId],
+    queryKey: ["project-tasks", projectId, taskLimit, taskSearch],
     enabled: isAuthenticated && Boolean(projectQuery.data),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET("/api/v1/projects/{project_id}/tasks", {
-        params: { path: { project_id: projectId } },
+        params: {
+          path: { project_id: projectId },
+          query: {
+            limit: taskLimit,
+            offset: 0,
+            q: taskSearch.trim() || undefined,
+          },
+        },
       })
       if (error || !response.ok) {
         throw createHttpError("Failed to fetch tasks", response.status)
@@ -174,7 +301,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   })
 
   const commitsQuery = useQuery({
-    queryKey: ["project-commits", projectId],
+    queryKey: ["project-commits", projectId, commitLimit, commitSearch],
     enabled: isAuthenticated && Boolean(projectQuery.data),
     queryFn: async () => {
       const { data, error, response } = await apiClient.GET(
@@ -182,7 +309,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         {
           params: {
             path: { project_id: projectId },
-            query: { limit: RECENT_COMMITS_LIMIT },
+            query: {
+              limit: commitLimit,
+              offset: 0,
+              q: commitSearch.trim() || undefined,
+            },
           },
         }
       )
@@ -318,33 +449,141 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     }
   }
 
+  async function handleSaveProjectDetails(values: ProjectEditFormValues) {
+    const { error, response } = await apiClient.PATCH("/api/v1/projects/{project_id}", {
+      params: { path: { project_id: projectId } },
+      body: {
+        name: values.name.trim(),
+        description: values.description.trim() || null,
+        accent_color: values.accent_color,
+        status: values.status,
+        is_public: values.is_public,
+      },
+    })
+    if (error || !response.ok) {
+      projectEditForm.setError("root", { message: "Could not save project details. Please retry." })
+      return
+    }
+    setEditProjectOpen(false)
+    setBanner({ tone: "info", text: `Updated project "${values.name.trim()}".` })
+    await refreshProjectData()
+  }
+
+  async function handleConfigureRepoWebhook(repo: { id: string; fullName: string }) {
+    setWebhookDialogRepo(repo)
+    setWebhookSetup(null)
+    setWebhookError(null)
+    setCopiedWebhookSecret(false)
+    setWebhookLoading(true)
+    try {
+      const { data, error, response } = await apiClient.POST(
+        "/api/v1/projects/{project_id}/repos/{repo_id}/webhook",
+        {
+          params: { path: { project_id: projectId, repo_id: repo.id } },
+        }
+      )
+      if (error || !response.ok || !data) {
+        setWebhookError("Could not generate webhook secret. Please retry.")
+        return
+      }
+      setWebhookSetup(data)
+      await refreshProjectData()
+    } finally {
+      setWebhookLoading(false)
+    }
+  }
+
   async function handleSyncCommits() {
     setSyncing(true)
     setBanner(null)
     try {
       const { data, error, response } = await apiClient.POST("/api/v1/projects/{project_id}/sync", {
-        params: { path: { project_id: projectId } },
+        params: {
+          path: { project_id: projectId },
+          query: { background: true, full: false },
+        },
       })
-      if (error || !response.ok) {
+      if (error || !response.ok || !data) {
         setBanner({
           tone: "error",
           text: "Sync failed — check your GitHub connection or repository permissions.",
         })
         return
       }
-      if (data) {
+
+      if (data.status === "queued" && data.job_id) {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1200))
+          const jobRes = await apiClient.GET("/api/v1/projects/{project_id}/sync-jobs/{job_id}", {
+            params: { path: { project_id: projectId, job_id: data.job_id } },
+          })
+          if (jobRes.data?.status === "completed") {
+            const job = jobRes.data
+            setBanner({
+              tone: "info",
+              text: `Synced ${job.commits_ingested} new commits · ${job.tasks_imported} done tasks imported · ${job.milestones_created} milestones from merges · ${job.tasks_auto_completed} tasks auto-completed · ${job.suggestions_created} AI suggestions.`,
+            })
+            await refreshProjectData()
+            return
+          }
+          if (jobRes.data?.status === "failed") {
+            setBanner({
+              tone: "error",
+              text: jobRes.data.error_message || "Background sync failed. Please retry.",
+            })
+            return
+          }
+        }
         setBanner({
           tone: "info",
-          text: `Synced ${data.commits_ingested} new commits · ${data.tasks_imported} done tasks imported · ${data.milestones_created} milestones from merges · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`,
+          text: "Sync is still running in the background. Refresh shortly for updated commits.",
         })
-        await refreshProjectData()
+        return
       }
+
+      setBanner({
+        tone: "info",
+        text: `Synced ${data.commits_ingested} new commits · ${data.tasks_imported} done tasks imported · ${data.milestones_created} milestones from merges · ${data.tasks_auto_completed} tasks auto-completed · ${data.suggestions_created} AI suggestions.`,
+      })
+      await refreshProjectData()
     } finally {
       setSyncing(false)
     }
   }
 
-  async function handleCreateTask(values: ProjectTaskFormValues) {
+  async function handleSaveTask(values: ProjectTaskFormValues) {
+    const baseDate = values.due_date || (editingTask?.due_date ?? toLocalIsoDate())
+    const scheduledStart = values.scheduled_start_time
+      ? buildIsoDateTime(baseDate, values.scheduled_start_time)
+      : null
+    const scheduledEnd =
+      values.scheduled_start_time && values.scheduled_end_time
+        ? buildIsoDateTime(baseDate, values.scheduled_end_time)
+        : null
+
+    if (editingTask) {
+      const { error, response } = await apiClient.PATCH("/api/v1/tasks/{task_id}", {
+        params: { path: { task_id: editingTask.id } },
+        body: {
+          title: values.title.trim(),
+          description: values.description.trim() || null,
+          priority: values.priority,
+          due_date: values.due_date || null,
+          scheduled_start: scheduledStart,
+          scheduled_end: scheduledEnd,
+          linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
+          milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
+        },
+      })
+      if (error || !response.ok) {
+        taskForm.setError("root", { message: "Could not update task. Please try again." })
+        return
+      }
+      closeTaskDialog()
+      await refreshProjectData()
+      return
+    }
+
     const { error, response } = await apiClient.POST("/api/v1/projects/{project_id}/tasks", {
       params: { path: { project_id: projectId } },
       body: {
@@ -353,7 +592,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         status: "todo",
         priority: values.priority,
         due_date: values.due_date || null,
+        scheduled_start: scheduledStart,
+        scheduled_end: scheduledEnd,
         linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
+        milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
       },
     })
     if (error || !response.ok) {
@@ -361,6 +603,52 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
       return
     }
     closeTaskDialog()
+    await refreshProjectData()
+  }
+
+  async function handleSaveMilestone(values: MilestoneFormValues) {
+    const reachedIso = values.reached_at ? `${values.reached_at}T12:00:00Z` : null
+    if (editingMilestone) {
+      const { error, response } = await apiClient.PATCH(
+        "/api/v1/projects/{project_id}/milestones/{milestone_id}",
+        {
+          params: { path: { project_id: projectId, milestone_id: editingMilestone.id } },
+          body: {
+            title: values.title.trim(),
+            description: values.description.trim() || null,
+            reached_at: reachedIso,
+          },
+        }
+      )
+      if (error || !response.ok) {
+        milestoneForm.setError("root", { message: "Could not update milestone." })
+        return
+      }
+      closeMilestoneDialog()
+      await refreshProjectData()
+      return
+    }
+
+    const { error, response } = await apiClient.POST("/api/v1/projects/{project_id}/milestones", {
+      params: { path: { project_id: projectId } },
+      body: {
+        title: values.title.trim(),
+        description: values.description.trim() || null,
+        reached_at: reachedIso,
+      },
+    })
+    if (error || !response.ok) {
+      milestoneForm.setError("root", { message: "Could not create milestone." })
+      return
+    }
+    closeMilestoneDialog()
+    await refreshProjectData()
+  }
+
+  async function handleDeleteMilestone(milestoneId: string) {
+    await apiClient.DELETE("/api/v1/projects/{project_id}/milestones/{milestone_id}", {
+      params: { path: { project_id: projectId, milestone_id: milestoneId } },
+    })
     await refreshProjectData()
   }
 
@@ -451,6 +739,14 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     }
     return map
   }, [goalsQuery.data])
+
+  const linkedMilestoneItems = React.useMemo(() => {
+    const map: Record<string, string> = { none: "No milestone" }
+    for (const ms of milestones) {
+      map[ms.id] = ms.title
+    }
+    return map
+  }, [milestones])
 
   if (!isAuthenticated) {
     return (
@@ -630,6 +926,29 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 variant="outline"
                 className="rounded-xl"
                 onClick={() => {
+                  projectEditForm.reset({
+                    name: project.name,
+                    description: project.description ?? "",
+                    accent_color: ACCENT_SWATCHES.includes(
+                      project.accent_color as (typeof ACCENT_SWATCHES)[number]
+                    )
+                      ? project.accent_color
+                      : "#e2ff54",
+                    status: project.status,
+                    is_public: project.is_public,
+                  })
+                  setEditProjectOpen(true)
+                }}
+              >
+                <EditIcon />
+                Edit
+              </Button>
+
+              <Button
+                size="lg"
+                variant="outline"
+                className="rounded-xl"
+                onClick={() => {
                   setRepoAttachError(null)
                   setShowRepoPicker(true)
                 }}
@@ -678,6 +997,28 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     type="button"
                     size="icon-lg"
                     variant="ghost"
+                    className={cn(
+                      "rounded-full",
+                      repo.webhook_configured
+                        ? "text-emerald-400 hover:text-emerald-300"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    title={
+                      repo.webhook_configured
+                        ? "Webhook configured (click to rotate)"
+                        : "Configure per-repo webhook"
+                    }
+                    aria-label={`Configure webhook for ${repo.full_name}`}
+                    onClick={() =>
+                      handleConfigureRepoWebhook({ id: repo.id, fullName: repo.full_name })
+                    }
+                  >
+                    <WebhookIcon className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-lg"
+                    variant="ghost"
                     className="text-muted-foreground hover:text-destructive rounded-full"
                     title="Unlink repository"
                     aria-label={`Unlink ${repo.full_name}`}
@@ -705,6 +1046,246 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             <p className="text-xs font-medium">{banner.text}</p>
           </Card>
         )}
+
+        {/* Edit Project Dialog */}
+        <Dialog open={editProjectOpen} onOpenChange={setEditProjectOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Edit Project</DialogTitle>
+              <DialogDescription>
+                Update project details, accent theme, status, or public roadmap visibility.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form
+              onSubmit={projectEditForm.handleSubmit(handleSaveProjectDetails)}
+              noValidate
+              className="space-y-4"
+            >
+              <FieldGroup className="gap-3">
+                <Controller
+                  control={projectEditForm.control}
+                  name="name"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="edit-proj-name">Project name</FieldLabel>
+                      <Input
+                        {...field}
+                        id="edit-proj-name"
+                        autoFocus
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl"
+                      />
+                      <FieldError errors={[fieldState.error]} />
+                    </Field>
+                  )}
+                />
+
+                <Controller
+                  control={projectEditForm.control}
+                  name="description"
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="edit-proj-desc">Description (optional)</FieldLabel>
+                      <Input
+                        {...field}
+                        id="edit-proj-desc"
+                        aria-invalid={fieldState.invalid}
+                        className="h-9 rounded-xl"
+                      />
+                      <FieldError errors={[fieldState.error]} />
+                    </Field>
+                  )}
+                />
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Controller
+                    control={projectEditForm.control}
+                    name="status"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="edit-proj-status">Status</FieldLabel>
+                        <Select
+                          value={field.value}
+                          items={PROJECT_STATUS_LABELS}
+                          onValueChange={(val) => {
+                            if (val) field.onChange(val as ProjectStatus)
+                          }}
+                        >
+                          <SelectTrigger
+                            id="edit-proj-status"
+                            aria-invalid={fieldState.invalid}
+                            className="w-full rounded-xl data-[size=default]:h-9"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              <SelectItem value="active">Active</SelectItem>
+                              <SelectItem value="paused">Paused</SelectItem>
+                              <SelectItem value="completed">Completed</SelectItem>
+                              <SelectItem value="archived">Archived</SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+
+                  <Controller
+                    control={projectEditForm.control}
+                    name="accent_color"
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Accent color</FieldLabel>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {ACCENT_SWATCHES.map((hex) => (
+                            <Button
+                              key={hex}
+                              type="button"
+                              size="icon-lg"
+                              variant="outline"
+                              aria-label={`Select accent color ${hex}`}
+                              onClick={() => field.onChange(hex)}
+                              className={cn(
+                                "rounded-full",
+                                field.value === hex && "ring-foreground ring-2 ring-offset-2"
+                              )}
+                              style={{ backgroundColor: hex }}
+                            >
+                              {field.value === hex ? (
+                                <CheckIcon className="size-3.5 text-neutral-950" />
+                              ) : null}
+                            </Button>
+                          ))}
+                        </div>
+                      </Field>
+                    )}
+                  />
+                </div>
+
+                <Controller
+                  control={projectEditForm.control}
+                  name="is_public"
+                  render={({ field }) => (
+                    <label className="border-border bg-background flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs">
+                      <span>Public Roadmap (/p/[slug])</span>
+                      <Switch checked={field.value} onCheckedChange={field.onChange} />
+                    </label>
+                  )}
+                />
+              </FieldGroup>
+
+              {projectEditForm.formState.errors.root && (
+                <FieldError errors={[projectEditForm.formState.errors.root]} />
+              )}
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="rounded-xl"
+                  onClick={() => setEditProjectOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="lg"
+                  disabled={projectEditForm.formState.isSubmitting}
+                  className="rounded-xl"
+                >
+                  <EditIcon />
+                  {projectEditForm.formState.isSubmitting ? "Saving..." : "Save Changes"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Per-Repo Webhook Setup Dialog */}
+        <Dialog
+          open={Boolean(webhookDialogRepo)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setWebhookDialogRepo(null)
+              setWebhookSetup(null)
+              setWebhookError(null)
+            }
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Repository Webhook Configuration</DialogTitle>
+              <DialogDescription>
+                Real-time GitHub push, pull request, and issue events for{" "}
+                <span className="text-foreground font-mono font-semibold">
+                  {webhookDialogRepo?.fullName}
+                </span>
+                .
+              </DialogDescription>
+            </DialogHeader>
+
+            {webhookLoading ? (
+              <p className="text-muted-foreground py-4 text-xs">
+                Generating webhook secret &amp; checking GitHub repository permissions...
+              </p>
+            ) : webhookError ? (
+              <p className="text-destructive text-xs font-medium">{webhookError}</p>
+            ) : webhookSetup ? (
+              <div className="space-y-3 text-xs">
+                <Badge
+                  variant={webhookSetup.auto_registered ? "default" : "secondary"}
+                  className="font-medium"
+                >
+                  {webhookSetup.auto_registered
+                    ? `Auto-registered on GitHub (Hook #${webhookSetup.github_webhook_id})`
+                    : "Secret stored — paste Payload URL & Secret into GitHub Repo Webhooks"}
+                </Badge>
+                <div className="border-border bg-background space-y-1 rounded-xl border p-3">
+                  <p className="text-muted-foreground text-[11px]">Payload URL</p>
+                  <p className="font-mono break-all">{webhookSetup.webhook_url}</p>
+                </div>
+                <div className="border-border bg-background flex items-center justify-between gap-2 rounded-xl border p-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-muted-foreground text-[11px]">
+                      Webhook Secret (shown once)
+                    </p>
+                    <p className="truncate font-mono">{webhookSetup.secret}</p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    className="shrink-0 rounded-xl"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(webhookSetup.secret)
+                      setCopiedWebhookSecret(true)
+                      window.setTimeout(() => setCopiedWebhookSecret(false), 1800)
+                    }}
+                  >
+                    <CopyIcon />
+                    {copiedWebhookSecret ? "Copied!" : "Copy"}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="rounded-xl"
+                onClick={() => setWebhookDialogRepo(null)}
+              >
+                Done
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Unlink Repository Confirmation Dialog */}
         <Dialog
@@ -894,12 +1475,24 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                 Milestones ({milestones.length})
               </TabsTrigger>
               <TabsTrigger value="commits" className="rounded-full px-4">
-                Recent Commits ({commits.length >= RECENT_COMMITS_LIMIT ? "1,000+" : commits.length})
+                Recent Commits ({commits.length})
               </TabsTrigger>
             </TabsList>
 
             {activeTab === "tasks" && (
               <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Input
+                    value={taskSearch}
+                    onChange={(e) => setTaskSearch(e.target.value)}
+                    placeholder="Filter tasks..."
+                    aria-label="Filter tasks"
+                    className="h-9 w-44 rounded-full pl-8 text-xs"
+                  />
+                  <span className="text-muted-foreground pointer-events-none absolute top-2.5 left-3">
+                    <SearchIcon className="size-3.5" />
+                  </span>
+                </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(["all", "todo", "in_progress", "needs_review", "done"] as const).map(
                     (status) => (
@@ -920,11 +1513,38 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   type="button"
                   size="lg"
                   className="rounded-full"
-                  onClick={() => setTaskDialogOpen(true)}
+                  onClick={openCreateTaskDialog}
                 >
                   <PlusIcon />
                   Add Task
                 </Button>
+              </div>
+            )}
+
+            {activeTab === "milestones" && (
+              <Button
+                type="button"
+                size="lg"
+                className="rounded-full"
+                onClick={openCreateMilestoneDialog}
+              >
+                <PlusIcon />
+                New Milestone
+              </Button>
+            )}
+
+            {activeTab === "commits" && (
+              <div className="relative">
+                <Input
+                  value={commitSearch}
+                  onChange={(e) => setCommitSearch(e.target.value)}
+                  placeholder="Search commits by message, author, SHA..."
+                  aria-label="Search commits"
+                  className="h-9 w-72 rounded-full pl-8 text-xs"
+                />
+                <span className="text-muted-foreground pointer-events-none absolute top-2.5 left-3">
+                  <SearchIcon className="size-3.5" />
+                </span>
               </div>
             )}
           </div>
@@ -938,15 +1558,18 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           >
             <DialogContent className="sm:max-w-lg">
               <DialogHeader>
-                <DialogTitle>Add Task</DialogTitle>
+                <DialogTitle>
+                  {editingTask ? `Edit ${editingTask.task_key}` : "Add Task"}
+                </DialogTitle>
                 <DialogDescription>
-                  Auto-assigned key <span className="font-mono">{project.key_prefix}-#</span> so
-                  commits referencing it can verify completion.
+                  {editingTask
+                    ? "Update task metadata, schedule time-block, goal link, or milestone."
+                    : `Auto-assigned key ${project.key_prefix}-# so commits referencing it can verify completion.`}
                 </DialogDescription>
               </DialogHeader>
 
               <form
-                onSubmit={taskForm.handleSubmit(handleCreateTask)}
+                onSubmit={taskForm.handleSubmit(handleSaveTask)}
                 noValidate
                 className="space-y-4"
               >
@@ -1046,6 +1669,88 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     />
                   </div>
 
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Controller
+                      control={taskForm.control}
+                      name="scheduled_start_time"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-sched-start">
+                            Time block start (optional)
+                          </FieldLabel>
+                          <Input
+                            {...field}
+                            id="project-task-sched-start"
+                            type="time"
+                            aria-invalid={fieldState.invalid}
+                            className="h-9 rounded-xl"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+
+                    <Controller
+                      control={taskForm.control}
+                      name="scheduled_end_time"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-sched-end">
+                            Time block end (optional)
+                          </FieldLabel>
+                          <Input
+                            {...field}
+                            id="project-task-sched-end"
+                            type="time"
+                            aria-invalid={fieldState.invalid}
+                            className="h-9 rounded-xl"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  </div>
+
+                  {milestones.length > 0 && (
+                    <Controller
+                      control={taskForm.control}
+                      name="milestone_id"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-milestone">
+                            Milestone (optional)
+                          </FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={linkedMilestoneItems}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="project-task-milestone"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="none">No milestone</SelectItem>
+                                {milestones.map((ms) => (
+                                  <SelectItem key={ms.id} value={ms.id}>
+                                    {ms.title}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  )}
+
                   {(goalsQuery.data ?? []).length > 0 && (
                     <Controller
                       control={taskForm.control}
@@ -1107,8 +1812,124 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     disabled={taskForm.formState.isSubmitting}
                     className="rounded-xl"
                   >
-                    <PlusIcon />
-                    {taskForm.formState.isSubmitting ? "Adding..." : "Add Task"}
+                    {editingTask ? <EditIcon /> : <PlusIcon />}
+                    {taskForm.formState.isSubmitting
+                      ? "Saving..."
+                      : editingTask
+                        ? "Save Changes"
+                        : "Add Task"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+
+          {/* Create / Edit Milestone Dialog */}
+          <Dialog
+            open={milestoneDialogOpen}
+            onOpenChange={(open) => {
+              if (open) setMilestoneDialogOpen(true)
+              else closeMilestoneDialog()
+            }}
+          >
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>
+                  {editingMilestone ? "Edit Milestone" : "New Milestone"}
+                </DialogTitle>
+                <DialogDescription>
+                  Group shipped tasks into release milestones or roadmap checkpoints.
+                </DialogDescription>
+              </DialogHeader>
+
+              <form
+                onSubmit={milestoneForm.handleSubmit(handleSaveMilestone)}
+                noValidate
+                className="space-y-4"
+              >
+                <FieldGroup className="gap-3">
+                  <Controller
+                    control={milestoneForm.control}
+                    name="title"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="ms-title">Milestone title</FieldLabel>
+                        <Input
+                          {...field}
+                          id="ms-title"
+                          autoFocus
+                          aria-invalid={fieldState.invalid}
+                          placeholder="e.g. v1.0 Public Launch"
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    control={milestoneForm.control}
+                    name="description"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="ms-desc">Description (optional)</FieldLabel>
+                        <Input
+                          {...field}
+                          id="ms-desc"
+                          aria-invalid={fieldState.invalid}
+                          placeholder="Key deliverables included in this milestone"
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    control={milestoneForm.control}
+                    name="reached_at"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="ms-date">Target / Reached date</FieldLabel>
+                        <DatePicker
+                          id="ms-date"
+                          value={field.value}
+                          onChange={field.onChange}
+                          placeholder="Select date"
+                          allowClear
+                          ariaInvalid={fieldState.invalid}
+                          className="h-9 text-xs"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
+                </FieldGroup>
+
+                {milestoneForm.formState.errors.root && (
+                  <FieldError errors={[milestoneForm.formState.errors.root]} />
+                )}
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    className="rounded-xl"
+                    onClick={closeMilestoneDialog}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    disabled={milestoneForm.formState.isSubmitting}
+                    className="rounded-xl"
+                  >
+                    {editingMilestone ? <EditIcon /> : <PlusIcon />}
+                    {milestoneForm.formState.isSubmitting
+                      ? "Saving..."
+                      : editingMilestone
+                        ? "Save Changes"
+                        : "Create Milestone"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -1174,6 +1995,16 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                           <span className="text-muted-foreground font-mono">
                             due {task.due_date}
                           </span>
+                        )}
+                        {task.scheduled_start && (
+                          <Badge
+                            variant="outline"
+                            className="border-sky-500/30 bg-sky-500/10 font-mono text-sky-400"
+                          >
+                            <ClockIcon className="size-3" />
+                            {isoToLocalHHMM(task.scheduled_start)}
+                            {task.scheduled_end ? `–${isoToLocalHHMM(task.scheduled_end)}` : ""}
+                          </Badge>
                         )}
                       </div>
                       <p className="text-sm font-semibold">{task.title}</p>
@@ -1247,6 +2078,15 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                           </SelectGroup>
                         </SelectContent>
                       </Select>
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        className="rounded-xl"
+                        onClick={() => openEditTaskDialog(task)}
+                      >
+                        <EditIcon />
+                        Edit
+                      </Button>
                       <Button size="lg" variant="ghost" onClick={() => handleDeleteTask(task.id)}>
                         <TrashIcon />
                         Delete
@@ -1254,6 +2094,19 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     </div>
                   </Card>
                 ))}
+                {tasks.length >= taskLimit && (
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      type="button"
+                      size="lg"
+                      variant="outline"
+                      className="rounded-full"
+                      onClick={() => setTaskLimit((prev) => prev + 50)}
+                    >
+                      Load More Tasks
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </TabsContent>
@@ -1348,12 +2201,33 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                                 )}
                             </div>
                           </div>
-                          <Badge
-                            variant="outline"
-                            className="border-amber-500/30 bg-amber-500/10 font-mono text-amber-400"
-                          >
-                            {milestone.completed_task_count}/{milestone.task_count} tasks
-                          </Badge>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/30 bg-amber-500/10 font-mono text-amber-400"
+                            >
+                              {milestone.completed_task_count}/{milestone.task_count} tasks
+                            </Badge>
+                            <Button
+                              type="button"
+                              size="lg"
+                              variant="outline"
+                              className="rounded-xl"
+                              onClick={() => openEditMilestoneDialog(milestone)}
+                            >
+                              <EditIcon />
+                              Edit
+                            </Button>
+                            <Button
+                              type="button"
+                              size="lg"
+                              variant="ghost"
+                              onClick={() => handleDeleteMilestone(milestone.id)}
+                            >
+                              <TrashIcon />
+                              Delete
+                            </Button>
+                          </div>
                         </div>
                         <Progress value={percent} />
                         {milestoneTasks.length > 0 ? (
@@ -1399,12 +2273,6 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               </Card>
             ) : (
               <>
-                {commits.length >= RECENT_COMMITS_LIMIT && (
-                  <Card className="text-muted-foreground rounded-xl px-4 py-2.5 text-xs">
-                    Showing the {RECENT_COMMITS_LIMIT.toLocaleString()} most recent synced commits
-                    across linked repositories.
-                  </Card>
-                )}
                 {commits.map((commit) => {
                   const milestone = commit.is_merge
                     ? (milestoneByCommitEventId.get(commit.id) ??
@@ -1497,6 +2365,19 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     </Card>
                   )
                 })}
+                {commits.length >= commitLimit && (
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      type="button"
+                      size="lg"
+                      variant="outline"
+                      className="rounded-full"
+                      onClick={() => setCommitLimit((prev) => prev + 50)}
+                    >
+                      Load More Commits
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </TabsContent>

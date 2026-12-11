@@ -14,7 +14,7 @@ import {
 } from "@workspace/ui/components/card"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { CheckIcon, TrashIcon } from "@/components/icons"
+import { CheckIcon, EditIcon, TrashIcon } from "@/components/icons"
 import { apiClient } from "@/lib/api"
 
 type GoalTreeNode = components["schemas"]["GoalTreeNode"]
@@ -42,11 +42,13 @@ export function GoalsRoadmapView({
   treeNodes,
   isAuthenticated,
   onToggleDone,
+  onEditGoal,
   onDeleteGoal,
 }: {
   treeNodes: GoalTreeNode[]
   isAuthenticated: boolean
   onToggleDone: (goal: GoalTreeNode) => void
+  onEditGoal: (goal: GoalTreeNode) => void
   onDeleteGoal: (goalId: string) => void
 }) {
   const flat = React.useMemo(() => flattenNodes(treeNodes), [treeNodes])
@@ -181,15 +183,27 @@ export function GoalsRoadmapView({
                         </Button>
                       )}
                       {isAuthenticated && (
-                        <Button
-                          type="button"
-                          size="lg"
-                          variant="ghost"
-                          onClick={() => onDeleteGoal(goal.id)}
-                        >
-                          <TrashIcon />
-                          Delete
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            size="lg"
+                            variant="outline"
+                            onClick={() => onEditGoal(goal)}
+                            className="rounded-xl"
+                          >
+                            <EditIcon />
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="lg"
+                            variant="ghost"
+                            onClick={() => onDeleteGoal(goal.id)}
+                          >
+                            <TrashIcon />
+                            Delete
+                          </Button>
+                        </>
                       )}
                     </div>
                   </Card>

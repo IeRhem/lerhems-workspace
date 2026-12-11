@@ -8,11 +8,12 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_db
 from app.core.rate_limit import rate_limit_dependency
 from app.models.goal import Goal
-from app.models.project import Project
+from app.models.project import Project, ProjectMilestone
 from app.schemas.goal import GoalTreeNode
 from app.schemas.public import (
     PublicGoalNode,
     PublicGoalRoadmap,
+    PublicMilestoneRead,
     PublicProjectRoadmap,
     PublicTaskRead,
 )
@@ -59,7 +60,11 @@ async def get_public_project_roadmap(
     """Return a sanitized, read-only public project roadmap by slug."""
     stmt = (
         select(Project)
-        .options(selectinload(Project.tasks), selectinload(Project.user))
+        .options(
+            selectinload(Project.tasks),
+            selectinload(Project.user),
+            selectinload(Project.milestones).selectinload(ProjectMilestone.tasks),
+        )
         .where(Project.public_slug == slug, Project.is_public.is_(True))
     )
     project = (await db.execute(stmt)).scalar_one_or_none()
@@ -70,6 +75,11 @@ async def get_public_project_roadmap(
         )
 
     ordered_tasks = sorted(project.tasks, key=lambda t: t.created_at)
+    ordered_milestones = sorted(
+        project.milestones,
+        key=lambda m: m.reached_at or m.created_at,
+        reverse=True,
+    )
     total = len(ordered_tasks)
     completed = sum(1 for t in ordered_tasks if t.status == "done")
     progress = round((completed / total) * 100.0, 2) if total > 0 else 0.0
@@ -86,6 +96,17 @@ async def get_public_project_roadmap(
         completed_tasks=completed,
         progress_percent=progress,
         tasks=[PublicTaskRead.model_validate(task) for task in ordered_tasks],
+        milestones=[
+            PublicMilestoneRead(
+                title=m.title,
+                description=m.description,
+                source=m.source,
+                reached_at=m.reached_at,
+                task_count=len(m.tasks),
+                completed_task_count=sum(1 for t in m.tasks if t.status == "done"),
+            )
+            for m in ordered_milestones
+        ],
     )
 
 

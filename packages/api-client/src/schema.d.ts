@@ -373,7 +373,7 @@ export interface paths {
         };
         /**
          * List Project Commits
-         * @description List all synced GitHub commits across the repos attached to a project (newest first).
+         * @description List synced GitHub commits across a project's repos (newest first) with pagination.
          */
         get: operations["list_project_commits_api_v1_projects__project_id__commits_get"];
         put?: never;
@@ -393,15 +393,43 @@ export interface paths {
         };
         /**
          * List Project Milestones
-         * @description List project milestones (merges) newest first, with task completion counts.
+         * @description List project milestones newest first, with task completion counts.
          */
         get: operations["list_project_milestones_api_v1_projects__project_id__milestones_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Project Milestone
+         * @description Create a manual milestone for a project.
+         */
+        post: operations["create_project_milestone_api_v1_projects__project_id__milestones_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/milestones/{milestone_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project Milestone
+         * @description Delete a project milestone (detaches linked tasks).
+         */
+        delete: operations["delete_project_milestone_api_v1_projects__project_id__milestones__milestone_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Project Milestone
+         * @description Update a project milestone's title, description, or reached date.
+         */
+        patch: operations["update_project_milestone_api_v1_projects__project_id__milestones__milestone_id__patch"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/tasks": {
@@ -413,7 +441,7 @@ export interface paths {
         };
         /**
          * List Project Tasks
-         * @description List tasks for an owned project.
+         * @description List tasks for an owned project with optional search and pagination.
          */
         get: operations["list_project_tasks_api_v1_projects__project_id__tasks_get"];
         put?: never;
@@ -555,7 +583,7 @@ export interface paths {
         head?: never;
         /**
          * Update Goal
-         * @description Update a personal goal's progress, status, or metadata.
+         * @description Update a personal goal's progress, status, schedule, or hierarchy.
          */
         patch: operations["update_goal_api_v1_goals__goal_id__patch"];
         trace?: never;
@@ -592,6 +620,26 @@ export interface paths {
          * @description Return Workspace command center KPIs, projects, today's tasks, and commit verifications.
          */
         get: operations["get_dashboard_api_v1_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Workspace
+         * @description Search user-owned projects, tasks, goals, and synced commits.
+         */
+        get: operations["search_workspace_api_v1_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1070,6 +1118,16 @@ export interface components {
             title?: string | null;
             /** Description */
             description?: string | null;
+            /** Horizon */
+            horizon?: ("yearly" | "monthly" | "weekly" | "daily") | null;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Period Start */
+            period_start?: string | null;
+            /** Period End */
+            period_end?: string | null;
+            /** Metric Type */
+            metric_type?: ("boolean" | "numeric" | "rollup") | null;
             /** Status */
             status?: ("todo" | "in_progress" | "done" | "rolled_over") | null;
             /** Priority */
@@ -1193,6 +1251,15 @@ export interface components {
              */
             is_public: boolean;
         };
+        /** ProjectMilestoneCreate */
+        ProjectMilestoneCreate: {
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Reached At */
+            reached_at?: string | null;
+        };
         /** ProjectMilestoneRead */
         ProjectMilestoneRead: {
             /**
@@ -1234,6 +1301,15 @@ export interface components {
              * @default 0
              */
             completed_task_count: number;
+        };
+        /** ProjectMilestoneUpdate */
+        ProjectMilestoneUpdate: {
+            /** Title */
+            title?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Reached At */
+            reached_at?: string | null;
         };
         /** ProjectRead */
         ProjectRead: {
@@ -1437,6 +1513,27 @@ export interface components {
             owner_username: string;
             goal: components["schemas"]["PublicGoalNode"];
         };
+        /** PublicMilestoneRead */
+        PublicMilestoneRead: {
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Source */
+            source: string;
+            /** Reached At */
+            reached_at?: string | null;
+            /**
+             * Task Count
+             * @default 0
+             */
+            task_count: number;
+            /**
+             * Completed Task Count
+             * @default 0
+             */
+            completed_task_count: number;
+        };
         /** PublicProjectRoadmap */
         PublicProjectRoadmap: {
             /** Name */
@@ -1467,6 +1564,11 @@ export interface components {
              * @default []
              */
             tasks: components["schemas"]["PublicTaskRead"][];
+            /**
+             * Milestones
+             * @default []
+             */
+            milestones: components["schemas"]["PublicMilestoneRead"][];
         };
         /** PublicTaskRead */
         PublicTaskRead: {
@@ -1504,6 +1606,94 @@ export interface components {
             auto_registered: boolean;
             /** Github Webhook Id */
             github_webhook_id?: number | null;
+        };
+        /** SearchCommitHit */
+        SearchCommitHit: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Sha */
+            sha: string;
+            /** Message */
+            message: string;
+            /** Author Name */
+            author_name: string;
+            /**
+             * Committed At
+             * Format: date-time
+             */
+            committed_at: string;
+        };
+        /** SearchGoalHit */
+        SearchGoalHit: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Horizon
+             * @enum {string}
+             */
+            horizon: "yearly" | "monthly" | "weekly" | "daily";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "todo" | "in_progress" | "done" | "rolled_over";
+        };
+        /** SearchProjectHit */
+        SearchProjectHit: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Key Prefix */
+            key_prefix: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused" | "completed" | "archived";
+        };
+        /** SearchTaskHit */
+        SearchTaskHit: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Task Key */
+            task_key: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "todo" | "in_progress" | "needs_review" | "done";
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "low" | "medium" | "high" | "urgent";
         };
         /** SyncJobRead */
         SyncJobRead: {
@@ -1609,6 +1799,8 @@ export interface components {
             scheduled_end?: string | null;
             /** Linked Goal Id */
             linked_goal_id?: string | null;
+            /** Milestone Id */
+            milestone_id?: string | null;
         };
         /** TaskRead */
         TaskRead: {
@@ -1685,6 +1877,8 @@ export interface components {
             scheduled_end?: string | null;
             /** Linked Goal Id */
             linked_goal_id?: string | null;
+            /** Milestone Id */
+            milestone_id?: string | null;
             /** Canvas X */
             canvas_x?: number | null;
             /** Canvas Y */
@@ -1783,6 +1977,29 @@ export interface components {
              * @enum {string}
              */
             decision: "approve" | "dismiss";
+        };
+        /** WorkspaceSearchResponse */
+        WorkspaceSearchResponse: {
+            /**
+             * Projects
+             * @default []
+             */
+            projects: components["schemas"]["SearchProjectHit"][];
+            /**
+             * Tasks
+             * @default []
+             */
+            tasks: components["schemas"]["SearchTaskHit"][];
+            /**
+             * Goals
+             * @default []
+             */
+            goals: components["schemas"]["SearchGoalHit"][];
+            /**
+             * Commits
+             * @default []
+             */
+            commits: components["schemas"]["SearchCommitHit"][];
         };
     };
     responses: never;
@@ -2394,6 +2611,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                offset?: number;
+                q?: string | null;
             };
             header?: never;
             path: {
@@ -2454,9 +2673,114 @@ export interface operations {
             };
         };
     };
-    list_project_tasks_api_v1_projects__project_id__tasks_get: {
+    create_project_milestone_api_v1_projects__project_id__milestones_post: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMilestoneCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMilestoneRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_project_milestone_api_v1_projects__project_id__milestones__milestone_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                milestone_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_project_milestone_api_v1_projects__project_id__milestones__milestone_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                milestone_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMilestoneUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMilestoneRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_tasks_api_v1_projects__project_id__tasks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                q?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -2838,6 +3162,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_workspace_api_v1_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSearchResponse"];
                 };
             };
             /** @description Validation Error */
