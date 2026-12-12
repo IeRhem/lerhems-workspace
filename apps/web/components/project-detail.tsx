@@ -49,12 +49,14 @@ import {
   EditIcon,
   GitCommitIcon,
   GitMergeIcon,
+  GitPullRequestIcon,
   LinkIcon,
   MilestoneIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
   TrashIcon,
+  UsersIcon,
   WebhookIcon,
 } from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
@@ -63,9 +65,11 @@ import { toLocalIsoDate } from "@/lib/dates"
 import {
   milestoneFormSchema,
   projectEditFormSchema,
+  projectMemberFormSchema,
   projectTaskFormSchema,
   type MilestoneFormValues,
   type ProjectEditFormValues,
+  type ProjectMemberFormValues,
   type ProjectTaskFormValues,
 } from "@/lib/schemas"
 
@@ -75,9 +79,9 @@ type PriorityLevel = components["schemas"]["TaskRead"]["priority"]
 type TaskRead = components["schemas"]["TaskRead"]
 type MilestoneRead = components["schemas"]["ProjectMilestoneRead"]
 type RepoWebhookSetupResponse = components["schemas"]["RepoWebhookSetupResponse"]
-type ProjectTab = "tasks" | "milestones" | "commits"
+type ProjectTab = "tasks" | "milestones" | "commits" | "pull_requests"
 
-const PROJECT_TABS: readonly ProjectTab[] = ["tasks", "milestones", "commits"]
+const PROJECT_TABS: readonly ProjectTab[] = ["tasks", "milestones", "commits", "pull_requests"]
 const ACCENT_SWATCHES = ["#e2ff54", "#ff9c38", "#38bdf8", "#a855f7", "#10b981", "#f43f5e"] as const
 
 function isProjectTab(value: unknown): value is ProjectTab {
@@ -111,6 +115,12 @@ const DEFAULT_TASK_FORM_VALUES: ProjectTaskFormValues = {
   scheduled_end_time: "",
   linked_goal_id: "none",
   milestone_id: "none",
+  assignee_id: "none",
+}
+
+const MEMBER_ROLE_LABELS: Record<"editor" | "viewer", string> = {
+  editor: "Editor (manage tasks & sync)",
+  viewer: "Viewer (read-only)",
 }
 
 const DEFAULT_MILESTONE_FORM_VALUES: MilestoneFormValues = {
@@ -169,6 +179,8 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const [taskLimit, setTaskLimit] = React.useState(100)
   const [commitSearch, setCommitSearch] = React.useState("")
   const [commitLimit, setCommitLimit] = React.useState(50)
+  const [teamDialogOpen, setTeamDialogOpen] = React.useState(false)
+  const [importingIssues, setImportingIssues] = React.useState(false)
   const [repoSearch, setRepoSearch] = React.useState("")
   const [syncing, setSyncing] = React.useState(false)
   const [banner, setBanner] = React.useState<{ tone: "info" | "error"; text: string } | null>(null)
@@ -192,6 +204,11 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   const milestoneForm = useForm<MilestoneFormValues>({
     resolver: zodResolver(milestoneFormSchema),
     defaultValues: DEFAULT_MILESTONE_FORM_VALUES,
+  })
+
+  const memberForm = useForm<ProjectMemberFormValues>({
+    resolver: zodResolver(projectMemberFormSchema),
+    defaultValues: { username: "", role: "editor" },
   })
 
   const closeTaskDialog = React.useCallback(() => {
@@ -218,6 +235,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         scheduled_end_time: isoToLocalHHMM(task.scheduled_end),
         linked_goal_id: task.linked_goal_id ?? "none",
         milestone_id: task.milestone_id ?? "none",
+        assignee_id: task.assignee_id ?? "none",
       })
       setTaskDialogOpen(true)
     },
@@ -361,12 +379,48 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     },
   })
 
+  const pullRequestsQuery = useQuery({
+    queryKey: ["project-prs", projectId],
+    enabled: isAuthenticated && Boolean(projectQuery.data),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/v1/projects/{project_id}/pull-requests",
+        {
+          params: { path: { project_id: projectId } },
+        }
+      )
+      if (error || !response.ok) {
+        throw createHttpError("Failed to fetch pull requests", response.status)
+      }
+      return data
+    },
+  })
+
+  const membersQuery = useQuery({
+    queryKey: ["project-members", projectId],
+    enabled: isAuthenticated && Boolean(projectQuery.data),
+    queryFn: async () => {
+      const { data, error, response } = await apiClient.GET(
+        "/api/v1/projects/{project_id}/members",
+        {
+          params: { path: { project_id: projectId } },
+        }
+      )
+      if (error || !response.ok) {
+        throw createHttpError("Failed to fetch members", response.status)
+      }
+      return data
+    },
+  })
+
   async function refreshProjectData() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["project-tasks", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["project-commits", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["project-milestones", projectId] }),
+      queryClient.invalidateQueries({ queryKey: ["project-prs", projectId] }),
+      queryClient.invalidateQueries({ queryKey: ["project-members", projectId] }),
       queryClient.invalidateQueries({ queryKey: ["projects"] }),
       queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
     ])
@@ -573,6 +627,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           scheduled_end: scheduledEnd,
           linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
           milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
+          assignee_id: values.assignee_id === "none" ? null : values.assignee_id,
         },
       })
       if (error || !response.ok) {
@@ -596,6 +651,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         scheduled_end: scheduledEnd,
         linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
         milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
+        assignee_id: values.assignee_id === "none" ? null : values.assignee_id,
       },
     })
     if (error || !response.ok) {
@@ -648,6 +704,64 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
   async function handleDeleteMilestone(milestoneId: string) {
     await apiClient.DELETE("/api/v1/projects/{project_id}/milestones/{milestone_id}", {
       params: { path: { project_id: projectId, milestone_id: milestoneId } },
+    })
+    await refreshProjectData()
+  }
+
+  async function handleImportIssues() {
+    setImportingIssues(true)
+    setBanner(null)
+    try {
+      const { data, error, response } = await apiClient.POST(
+        "/api/v1/projects/{project_id}/import-issues",
+        {
+          params: { path: { project_id: projectId } },
+        }
+      )
+      if (error || !response.ok || !data) {
+        setBanner({
+          tone: "error",
+          text: "Could not import GitHub issues. Check repository access.",
+        })
+        return
+      }
+      setBanner({
+        tone: "info",
+        text: `Imported ${data.issues_imported} open GitHub issue(s) (${data.skipped} already linked).`,
+      })
+      await refreshProjectData()
+    } finally {
+      setImportingIssues(false)
+    }
+  }
+
+  async function handleInviteMember(values: ProjectMemberFormValues) {
+    const { error, response } = await apiClient.POST(
+      "/api/v1/projects/{project_id}/members",
+      {
+        params: { path: { project_id: projectId } },
+        body: {
+          username: values.username.trim().replace(/^@/, ""),
+          role: values.role,
+        },
+      }
+    )
+    if (error || !response.ok) {
+      memberForm.setError("username", {
+        message:
+          response.status === 404
+            ? "User not found — ask them to sign into Workspace once first."
+            : "Could not invite collaborator.",
+      })
+      return
+    }
+    memberForm.reset({ username: "", role: "editor" })
+    await refreshProjectData()
+  }
+
+  async function handleRemoveMember(memberId: string) {
+    await apiClient.DELETE("/api/v1/projects/{project_id}/members/{member_id}", {
+      params: { path: { project_id: projectId, member_id: memberId } },
     })
     await refreshProjectData()
   }
@@ -747,6 +861,20 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
     }
     return map
   }, [milestones])
+
+  const projectMembers = React.useMemo(() => membersQuery.data ?? [], [membersQuery.data])
+  const pullRequests = pullRequestsQuery.data ?? []
+
+  const linkedAssigneeItems = React.useMemo(() => {
+    const map: Record<string, string> = { none: "Unassigned" }
+    for (const m of projectMembers) {
+      map[m.user_id] = `@${m.username}`
+    }
+    return map
+  }, [projectMembers])
+
+  const isOwner = project?.my_role === "owner"
+  const canEdit = project?.my_role === "owner" || project?.my_role === "editor"
 
   if (!isAuthenticated) {
     return (
@@ -893,79 +1021,116 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <Select
-                value={project.status}
-                items={PROJECT_STATUS_LABELS}
-                onValueChange={(val) => {
-                  if (val) void handleProjectPatch({ status: val as ProjectStatus })
-                }}
-              >
-                <SelectTrigger className="w-32 rounded-xl data-[size=default]:h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="paused">Paused</SelectItem>
-                    <SelectItem value="completed">Completed</SelectItem>
-                    <SelectItem value="archived">Archived</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              {!isOwner && (
+                <Badge variant="outline" className="capitalize">
+                  Role: {project.my_role}
+                </Badge>
+              )}
 
-              <label className="border-border bg-background flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs">
-                <span>Public</span>
-                <Switch
-                  checked={project.is_public}
-                  onCheckedChange={(checked) => handleProjectPatch({ is_public: checked })}
-                />
-              </label>
+              {isOwner && (
+                <>
+                  <Select
+                    value={project.status}
+                    items={PROJECT_STATUS_LABELS}
+                    onValueChange={(val) => {
+                      if (val) void handleProjectPatch({ status: val as ProjectStatus })
+                    }}
+                  >
+                    <SelectTrigger className="w-32 rounded-xl data-[size=default]:h-8">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      <SelectGroup>
+                        <SelectItem value="active">Active</SelectItem>
+                        <SelectItem value="paused">Paused</SelectItem>
+                        <SelectItem value="completed">Completed</SelectItem>
+                        <SelectItem value="archived">Archived</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+
+                  <label className="border-border bg-background flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs">
+                    <span>Public</span>
+                    <Switch
+                      checked={project.is_public}
+                      onCheckedChange={(checked) => handleProjectPatch({ is_public: checked })}
+                    />
+                  </label>
+
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="rounded-xl"
+                    onClick={() => {
+                      projectEditForm.reset({
+                        name: project.name,
+                        description: project.description ?? "",
+                        accent_color: ACCENT_SWATCHES.includes(
+                          project.accent_color as (typeof ACCENT_SWATCHES)[number]
+                        )
+                          ? project.accent_color
+                          : "#e2ff54",
+                        status: project.status,
+                        is_public: project.is_public,
+                      })
+                      setEditProjectOpen(true)
+                    }}
+                  >
+                    <EditIcon />
+                    Edit
+                  </Button>
+                </>
+              )}
 
               <Button
                 size="lg"
                 variant="outline"
                 className="rounded-xl"
-                onClick={() => {
-                  projectEditForm.reset({
-                    name: project.name,
-                    description: project.description ?? "",
-                    accent_color: ACCENT_SWATCHES.includes(
-                      project.accent_color as (typeof ACCENT_SWATCHES)[number]
-                    )
-                      ? project.accent_color
-                      : "#e2ff54",
-                    status: project.status,
-                    is_public: project.is_public,
-                  })
-                  setEditProjectOpen(true)
-                }}
+                onClick={() => setTeamDialogOpen(true)}
               >
-                <EditIcon />
-                Edit
+                <UsersIcon />
+                Team ({projectMembers.length})
               </Button>
 
-              <Button
-                size="lg"
-                variant="outline"
-                className="rounded-xl"
-                onClick={() => {
-                  setRepoAttachError(null)
-                  setShowRepoPicker(true)
-                }}
-              >
-                <LinkIcon />
-                Link GitHub Repo ({project.repos.length})
-              </Button>
+              {canEdit && (
+                <>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="rounded-xl"
+                    onClick={() => {
+                      setRepoAttachError(null)
+                      setShowRepoPicker(true)
+                    }}
+                  >
+                    <LinkIcon />
+                    Link GitHub Repo ({project.repos.length})
+                  </Button>
 
-              <Button
-                size="lg"
-                className="rounded-xl"
-                disabled={syncing}
-                onClick={handleSyncCommits}
-              >
-                <RefreshIcon />
-                {syncing ? "Syncing..." : "Sync Commits"}
-              </Button>
+                  {project.repos.length > 0 && (
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      className="rounded-xl"
+                      disabled={importingIssues}
+                      onClick={handleImportIssues}
+                    >
+                      <PlusIcon />
+                      {importingIssues ? "Importing..." : "Import Issues"}
+                    </Button>
+                  )}
+
+                  <Button
+                    size="lg"
+                    className="rounded-xl"
+                    disabled={syncing}
+                    onClick={handleSyncCommits}
+                  >
+                    <RefreshIcon />
+                    {syncing ? "Syncing..." : "Sync Commits"}
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -993,42 +1158,46 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   <span>
                     {repo.full_name} ({repo.default_branch})
                   </span>
-                  <Button
-                    type="button"
-                    size="icon-lg"
-                    variant="ghost"
-                    className={cn(
-                      "rounded-full",
-                      repo.webhook_configured
-                        ? "text-emerald-400 hover:text-emerald-300"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    title={
-                      repo.webhook_configured
-                        ? "Webhook configured (click to rotate)"
-                        : "Configure per-repo webhook"
-                    }
-                    aria-label={`Configure webhook for ${repo.full_name}`}
-                    onClick={() =>
-                      handleConfigureRepoWebhook({ id: repo.id, fullName: repo.full_name })
-                    }
-                  >
-                    <WebhookIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="icon-lg"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-destructive rounded-full"
-                    title="Unlink repository"
-                    aria-label={`Unlink ${repo.full_name}`}
-                    onClick={() => {
-                      setUnlinkError(null)
-                      setConfirmUnlinkRepo({ id: repo.id, fullName: repo.full_name })
-                    }}
-                  >
-                    <CancelIcon className="size-3.5" />
-                  </Button>
+                  {isOwner && (
+                    <>
+                      <Button
+                        type="button"
+                        size="icon-lg"
+                        variant="ghost"
+                        className={cn(
+                          "rounded-full",
+                          repo.webhook_configured
+                            ? "text-emerald-400 hover:text-emerald-300"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        title={
+                          repo.webhook_configured
+                            ? "Webhook configured (click to rotate)"
+                            : "Configure per-repo webhook"
+                        }
+                        aria-label={`Configure webhook for ${repo.full_name}`}
+                        onClick={() =>
+                          handleConfigureRepoWebhook({ id: repo.id, fullName: repo.full_name })
+                        }
+                      >
+                        <WebhookIcon className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-lg"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive rounded-full"
+                        title="Unlink repository"
+                        aria-label={`Unlink ${repo.full_name}`}
+                        onClick={() => {
+                          setUnlinkError(null)
+                          setConfirmUnlinkRepo({ id: repo.id, fullName: repo.full_name })
+                        }}
+                      >
+                        <CancelIcon className="size-3.5" />
+                      </Button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
@@ -1287,6 +1456,127 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           </DialogContent>
         </Dialog>
 
+        {/* Project Team / Collaborators Dialog */}
+        <Dialog
+          open={teamDialogOpen}
+          onOpenChange={(open) => {
+            setTeamDialogOpen(open)
+            if (!open) memberForm.reset({ username: "", role: "editor" })
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Project Team</DialogTitle>
+              <DialogDescription>
+                Collaborators who can view or manage tasks in {project.name}.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              <div className="max-h-56 space-y-2 overflow-y-auto">
+                {projectMembers.map((member) => (
+                  <div
+                    key={member.id}
+                    className="border-border bg-background flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold">@{member.username}</span>
+                      <Badge variant="outline" className="capitalize">
+                        {member.role}
+                      </Badge>
+                    </div>
+                    {isOwner && member.role !== "owner" && (
+                      <Button
+                        type="button"
+                        size="lg"
+                        variant="ghost"
+                        onClick={() => handleRemoveMember(member.id)}
+                      >
+                        <TrashIcon />
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {isOwner && (
+                <form
+                  onSubmit={memberForm.handleSubmit(handleInviteMember)}
+                  noValidate
+                  className="border-border space-y-3 border-t pt-3"
+                >
+                  <FieldGroup className="gap-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Controller
+                        control={memberForm.control}
+                        name="username"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="invite-username">GitHub username</FieldLabel>
+                            <Input
+                              {...field}
+                              id="invite-username"
+                              aria-invalid={fieldState.invalid}
+                              placeholder="e.g. octocat"
+                              className="h-9 rounded-xl"
+                            />
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+
+                      <Controller
+                        control={memberForm.control}
+                        name="role"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="invite-role">Role</FieldLabel>
+                            <Select
+                              value={field.value}
+                              items={MEMBER_ROLE_LABELS}
+                              onValueChange={(val) => {
+                                if (val === "editor" || val === "viewer") field.onChange(val)
+                              }}
+                            >
+                              <SelectTrigger
+                                id="invite-role"
+                                aria-invalid={fieldState.invalid}
+                                className="w-full rounded-xl data-[size=default]:h-9"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent alignItemWithTrigger={false}>
+                                <SelectGroup>
+                                  <SelectItem value="editor">Editor (manage tasks &amp; sync)</SelectItem>
+                                  <SelectItem value="viewer">Viewer (read-only)</SelectItem>
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                            <FieldError errors={[fieldState.error]} />
+                          </Field>
+                        )}
+                      />
+                    </div>
+                  </FieldGroup>
+
+                  <DialogFooter>
+                    <Button
+                      type="submit"
+                      size="lg"
+                      disabled={memberForm.formState.isSubmitting}
+                      className="rounded-xl"
+                    >
+                      <PlusIcon />
+                      {memberForm.formState.isSubmitting ? "Inviting..." : "Add Collaborator"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+
         {/* Unlink Repository Confirmation Dialog */}
         <Dialog
           open={Boolean(confirmUnlinkRepo)}
@@ -1477,6 +1767,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
               <TabsTrigger value="commits" className="rounded-full px-4">
                 Recent Commits ({commits.length})
               </TabsTrigger>
+              <TabsTrigger value="pull_requests" className="rounded-full px-4">
+                Pull Requests ({pullRequests.length})
+              </TabsTrigger>
             </TabsList>
 
             {activeTab === "tasks" && (
@@ -1509,19 +1802,21 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                     )
                   )}
                 </div>
-                <Button
-                  type="button"
-                  size="lg"
-                  className="rounded-full"
-                  onClick={openCreateTaskDialog}
-                >
-                  <PlusIcon />
-                  Add Task
-                </Button>
+                {canEdit && (
+                  <Button
+                    type="button"
+                    size="lg"
+                    className="rounded-full"
+                    onClick={openCreateTaskDialog}
+                  >
+                    <PlusIcon />
+                    Add Task
+                  </Button>
+                )}
               </div>
             )}
 
-            {activeTab === "milestones" && (
+            {activeTab === "milestones" && canEdit && (
               <Button
                 type="button"
                 size="lg"
@@ -1740,6 +2035,46 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                                 {milestones.map((ms) => (
                                   <SelectItem key={ms.id} value={ms.id}>
                                     {ms.title}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  )}
+
+                  {projectMembers.length > 0 && (
+                    <Controller
+                      control={taskForm.control}
+                      name="assignee_id"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-assignee">
+                            Assignee (optional)
+                          </FieldLabel>
+                          <Select
+                            value={field.value}
+                            items={linkedAssigneeItems}
+                            onValueChange={(val) => {
+                              if (val) field.onChange(val)
+                            }}
+                          >
+                            <SelectTrigger
+                              id="project-task-assignee"
+                              aria-invalid={fieldState.invalid}
+                              className="w-full rounded-xl data-[size=default]:h-9"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent alignItemWithTrigger={false}>
+                              <SelectGroup>
+                                <SelectItem value="none">Unassigned</SelectItem>
+                                {projectMembers.map((member) => (
+                                  <SelectItem key={member.user_id} value={member.user_id}>
+                                    @{member.username}
                                   </SelectItem>
                                 ))}
                               </SelectGroup>
@@ -2006,6 +2341,16 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                             {task.scheduled_end ? `–${isoToLocalHHMM(task.scheduled_end)}` : ""}
                           </Badge>
                         )}
+                        {task.assignee_username && (
+                          <Badge variant="outline" className="font-mono">
+                            @{task.assignee_username}
+                          </Badge>
+                        )}
+                        {task.external_issue_number != null && (
+                          <Badge variant="outline" className="font-mono">
+                            Issue #{task.external_issue_number}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-sm font-semibold">{task.title}</p>
                       {task.description && (
@@ -2058,40 +2403,42 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Select
-                        value={task.status}
-                        items={TASK_STATUS_LABELS}
-                        onValueChange={(val) => {
-                          if (val) void handleTaskStatusChange(task.id, val as TaskStatus)
-                        }}
-                      >
-                        <SelectTrigger className="w-32 rounded-xl data-[size=default]:h-8">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            <SelectItem value="todo">Todo</SelectItem>
-                            <SelectItem value="in_progress">In Progress</SelectItem>
-                            <SelectItem value="needs_review">Needs Review</SelectItem>
-                            <SelectItem value="done">Done</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        size="lg"
-                        variant="outline"
-                        className="rounded-xl"
-                        onClick={() => openEditTaskDialog(task)}
-                      >
-                        <EditIcon />
-                        Edit
-                      </Button>
-                      <Button size="lg" variant="ghost" onClick={() => handleDeleteTask(task.id)}>
-                        <TrashIcon />
-                        Delete
-                      </Button>
-                    </div>
+                    {canEdit && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Select
+                          value={task.status}
+                          items={TASK_STATUS_LABELS}
+                          onValueChange={(val) => {
+                            if (val) void handleTaskStatusChange(task.id, val as TaskStatus)
+                          }}
+                        >
+                          <SelectTrigger className="w-32 rounded-xl data-[size=default]:h-8">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              <SelectItem value="todo">Todo</SelectItem>
+                              <SelectItem value="in_progress">In Progress</SelectItem>
+                              <SelectItem value="needs_review">Needs Review</SelectItem>
+                              <SelectItem value="done">Done</SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          size="lg"
+                          variant="outline"
+                          className="rounded-xl"
+                          onClick={() => openEditTaskDialog(task)}
+                        >
+                          <EditIcon />
+                          Edit
+                        </Button>
+                        <Button size="lg" variant="ghost" onClick={() => handleDeleteTask(task.id)}>
+                          <TrashIcon />
+                          Delete
+                        </Button>
+                      </div>
+                    )}
                   </Card>
                 ))}
                 {tasks.length >= taskLimit && (
@@ -2208,25 +2555,29 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                             >
                               {milestone.completed_task_count}/{milestone.task_count} tasks
                             </Badge>
-                            <Button
-                              type="button"
-                              size="lg"
-                              variant="outline"
-                              className="rounded-xl"
-                              onClick={() => openEditMilestoneDialog(milestone)}
-                            >
-                              <EditIcon />
-                              Edit
-                            </Button>
-                            <Button
-                              type="button"
-                              size="lg"
-                              variant="ghost"
-                              onClick={() => handleDeleteMilestone(milestone.id)}
-                            >
-                              <TrashIcon />
-                              Delete
-                            </Button>
+                            {canEdit && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="lg"
+                                  variant="outline"
+                                  className="rounded-xl"
+                                  onClick={() => openEditMilestoneDialog(milestone)}
+                                >
+                                  <EditIcon />
+                                  Edit
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="lg"
+                                  variant="ghost"
+                                  onClick={() => handleDeleteMilestone(milestone.id)}
+                                >
+                                  <TrashIcon />
+                                  Delete
+                                </Button>
+                              </>
+                            )}
                           </div>
                         </div>
                         <Progress value={percent} />
@@ -2379,6 +2730,61 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                   </div>
                 )}
               </>
+            )}
+          </TabsContent>
+
+          <TabsContent value="pull_requests" className="mt-4 space-y-2.5">
+            {pullRequestsQuery.isLoading ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                Loading pull requests...
+              </Card>
+            ) : pullRequests.length === 0 ? (
+              <Card className="text-muted-foreground rounded-2xl p-6 text-xs">
+                No pull requests synced yet. Sync repositories or send pull_request webhooks to see
+                PR status here.
+              </Card>
+            ) : (
+              pullRequests.map((pr) => (
+                <Card
+                  key={pr.id}
+                  className="flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:flex-row"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge
+                        variant="secondary"
+                        className="text-primary font-mono font-semibold"
+                        render={<a href={pr.html_url} target="_blank" rel="noreferrer" />}
+                      >
+                        <GitPullRequestIcon className="size-3.5" />#{pr.pr_number}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "capitalize",
+                          pr.state === "merged"
+                            ? "border-violet-500/30 bg-violet-500/10 text-violet-400"
+                            : pr.state === "open"
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                              : "text-muted-foreground"
+                        )}
+                      >
+                        {pr.state}
+                      </Badge>
+                      <span className="font-mono text-[11px]">@{pr.author_login}</span>
+                      {pr.head_branch && (
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                          {pr.head_branch} → {pr.base_branch ?? "main"}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-sm font-medium">{pr.title}</p>
+                  </div>
+                  <span className="text-muted-foreground font-mono text-[11px]">
+                    {new Date(pr.updated_at).toLocaleDateString()}
+                  </span>
+                </Card>
+              ))
             )}
           </TabsContent>
         </Tabs>

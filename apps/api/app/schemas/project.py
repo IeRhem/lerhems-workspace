@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -76,6 +77,7 @@ class ProjectRead(BaseModel):
     total_tasks: int = 0
     completed_tasks: int = 0
     progress_percent: float = 0.0
+    my_role: Literal["owner", "editor", "viewer"] = "owner"
     repos: list[ProjectRepoRead] = []
 
 
@@ -114,6 +116,42 @@ class RepoWebhookSetupResponse(BaseModel):
     secret: str
     auto_registered: bool
     github_webhook_id: int | None = None
+
+
+class PullRequestEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    project_repo_id: uuid.UUID
+    pr_number: int
+    title: str
+    state: str
+    author_login: str
+    html_url: str
+    head_branch: str | None = None
+    base_branch: str | None = None
+    merged_at: datetime | None = None
+    updated_at: datetime
+
+
+class ProjectMemberCreate(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    role: Literal["editor", "viewer"] = "editor"
+
+
+class ProjectMemberRead(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    user_id: uuid.UUID
+    username: str
+    avatar_url: str | None = None
+    role: Literal["owner", "editor", "viewer"]
+    created_at: datetime
+
+
+class ImportIssuesResponse(BaseModel):
+    issues_imported: int
+    skipped: int
 
 
 class ProjectMilestoneCreate(BaseModel):

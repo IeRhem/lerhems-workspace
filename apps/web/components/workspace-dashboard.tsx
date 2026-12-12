@@ -49,6 +49,7 @@ import {
   TargetGraphIcon,
 } from "@/components/icons"
 import { NotchedCard } from "@/components/notched-card"
+import { RetrospectivePanel } from "@/components/retrospective-panel"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { toLocalIsoDate } from "@/lib/dates"
@@ -78,6 +79,7 @@ const PREVIEW_DASHBOARD: DashboardData = {
       total_tasks: 12,
       completed_tasks: 9,
       progress_percent: 75.0,
+      my_role: "owner",
       repos: [
         {
           id: "00000000-0000-0000-0000-000000000201",
@@ -104,6 +106,7 @@ const PREVIEW_DASHBOARD: DashboardData = {
       total_tasks: 8,
       completed_tasks: 5,
       progress_percent: 62.5,
+      my_role: "owner",
       repos: [
         {
           id: "00000000-0000-0000-0000-000000000202",
@@ -130,6 +133,7 @@ const PREVIEW_DASHBOARD: DashboardData = {
       total_tasks: 6,
       completed_tasks: 2,
       progress_percent: 33.3,
+      my_role: "owner",
       repos: [],
     },
   ],
@@ -1265,6 +1269,8 @@ export function WorkspaceDashboard() {
             })}
           </div>
         </section>
+
+        <RetrospectivePanel isAuthenticated={isAuthenticated} />
         </>
         )}
 

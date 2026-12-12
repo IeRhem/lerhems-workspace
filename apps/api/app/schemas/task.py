@@ -23,6 +23,7 @@ class TaskCreate(BaseModel):
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
     milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -35,6 +36,7 @@ class TaskUpdate(BaseModel):
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
     milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
 
@@ -86,6 +88,9 @@ class TaskRead(BaseModel):
     linked_goal_id: uuid.UUID | None = None
     completion_source: CompletionSource | None = None
     milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
+    assignee_username: str | None = None
+    external_issue_number: int | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
     completed_at: datetime | None = None

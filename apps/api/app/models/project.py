@@ -61,6 +61,9 @@ class Project(Base):
     milestones: Mapped[list["ProjectMilestone"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    members: Mapped[list["ProjectMember"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class ProjectRepo(Base):
@@ -82,6 +85,9 @@ class ProjectRepo(Base):
 
     project: Mapped[Project] = relationship(back_populates="repos")
     commits: Mapped[list["CommitEvent"]] = relationship(
+        back_populates="project_repo", cascade="all, delete-orphan"
+    )
+    pull_requests: Mapped[list["PullRequestEvent"]] = relationship(
         back_populates="project_repo", cascade="all, delete-orphan"
     )
 
@@ -113,6 +119,10 @@ class ProjectTask(Base):
     milestone_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("project_milestones.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    assignee_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    external_issue_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_repo_full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_commit_sha: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
     canvas_x: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -124,6 +134,7 @@ class ProjectTask(Base):
 
     project: Mapped[Project] = relationship(back_populates="tasks")
     milestone: Mapped["ProjectMilestone | None"] = relationship(back_populates="tasks")
+    assignee: Mapped["User | None"] = relationship(foreign_keys=[assignee_id])  # type: ignore[name-defined]
     commit_links: Mapped[list["TaskCommitLink"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )
@@ -253,3 +264,53 @@ class AIUsageDaily(Base):
     )
     usage_date: Mapped[date] = mapped_column(Date, nullable=False)
     call_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class PullRequestEvent(Base):
+    """GitHub pull request synced from webhooks or repository sync."""
+
+    __tablename__ = "pull_request_events"
+    __table_args__ = (UniqueConstraint("project_repo_id", "pr_number", name="uq_repo_pr_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_repo_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("project_repos.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    pr_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    state: Mapped[str] = mapped_column(String(24), default="open", nullable=False)
+    author_login: Mapped[str] = mapped_column(String(120), nullable=False)
+    html_url: Mapped[str] = mapped_column(Text, nullable=False)
+    head_branch: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    base_branch: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    merged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    project_repo: Mapped[ProjectRepo] = relationship(back_populates="pull_requests")
+
+
+class ProjectMember(Base):
+    """Collaborator membership linking another Workspace user to a Project."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (UniqueConstraint("project_id", "user_id", name="uq_project_member"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(16), default="editor", nullable=False)
+    invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    project: Mapped[Project] = relationship(back_populates="members")
+    user: Mapped["User"] = relationship(foreign_keys=[user_id])  # type: ignore[name-defined]

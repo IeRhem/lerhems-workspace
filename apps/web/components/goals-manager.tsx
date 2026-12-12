@@ -32,6 +32,7 @@ import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 import { DatePicker } from "@/components/date-picker"
 import { GoalsCanvas } from "@/components/goals-canvas"
 import { GoalsRoadmapView } from "@/components/goals-roadmap-view"
+import { HabitsPanel } from "@/components/habits-panel"
 import { EditIcon, PlusIcon, RefreshIcon } from "@/components/icons"
 import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
@@ -101,7 +102,7 @@ function flattenAllGoals(nodes: GoalTreeNode[]): GoalTreeNode[] {
 
 export function GoalsManager() {
   const queryClient = useQueryClient()
-  const [surface, setSurface] = React.useState<"canvas" | "roadmap">("canvas")
+  const [surface, setSurface] = React.useState<"canvas" | "roadmap" | "habits">("canvas")
   const initialRange = React.useMemo(() => defaultPeriodForHorizon("yearly"), [])
   const [banner, setBanner] = React.useState<string | null>(null)
   const [goalDialogOpen, setGoalDialogOpen] = React.useState(false)
@@ -401,11 +402,11 @@ export function GoalsManager() {
           </div>
         </div>
 
-        {/* Surface Switcher using shadcn Tabs (Node Canvas | Roadmap) */}
+        {/* Surface Switcher using shadcn Tabs (Node Canvas | Roadmap | Habits) */}
         <Tabs
           value={surface}
           onValueChange={(val) => {
-            if (val === "canvas" || val === "roadmap") setSurface(val)
+            if (val === "canvas" || val === "roadmap" || val === "habits") setSurface(val)
           }}
         >
           <TabsList className="rounded-full">
@@ -414,6 +415,9 @@ export function GoalsManager() {
             </TabsTrigger>
             <TabsTrigger value="roadmap" className="rounded-full px-3.5">
               Roadmap
+            </TabsTrigger>
+            <TabsTrigger value="habits" className="rounded-full px-3.5">
+              Habits &amp; Streaks
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -742,7 +746,7 @@ export function GoalsManager() {
             onFocusCreateForm={openCreateGoalDialog}
             onRefresh={refreshGoals}
           />
-        ) : (
+        ) : surface === "roadmap" ? (
           <GoalsRoadmapView
             treeNodes={treeNodes}
             isAuthenticated={isAuthenticated}
@@ -750,6 +754,8 @@ export function GoalsManager() {
             onEditGoal={openEditGoalDialog}
             onDeleteGoal={handleDeleteGoal}
           />
+        ) : (
+          <HabitsPanel isAuthenticated={isAuthenticated} />
         )}
       </div>
     </WorkspaceShell>

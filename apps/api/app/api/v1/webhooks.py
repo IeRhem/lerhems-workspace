@@ -11,7 +11,12 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decrypt_secret, verify_github_signature
 from app.models.project import Project, ProjectRepo
-from app.services.sync_service import dispatch_qstash_job, process_push_webhook_payload
+from app.services.sync_service import (
+    dispatch_qstash_job,
+    process_issues_webhook_payload,
+    process_pull_request_webhook_payload,
+    process_push_webhook_payload,
+)
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
@@ -103,7 +108,7 @@ async def github_webhook(
     if x_github_event == "ping":
         return {"ok": True, "event": "ping"}
 
-    if x_github_event != "push":
+    if x_github_event not in {"push", "pull_request", "issues"}:
         return {"ok": True, "event": x_github_event, "ignored": True}
 
     if not linked_repos:
@@ -119,4 +124,12 @@ async def github_webhook(
             content={"ok": True, "queued": True},
         )
 
+    if x_github_event == "pull_request":
+        return await process_pull_request_webhook_payload(
+            db, payload=payload, linked_repos=linked_repos
+        )
+    if x_github_event == "issues":
+        return await process_issues_webhook_payload(
+            db, payload=payload, linked_repos=linked_repos
+        )
     return await process_push_webhook_payload(db, payload=payload, linked_repos=linked_repos)

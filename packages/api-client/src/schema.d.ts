@@ -201,7 +201,7 @@ export interface paths {
         };
         /**
          * List Projects
-         * @description List all projects belonging to the authenticated user.
+         * @description List projects owned by or shared with the authenticated user.
          */
         get: operations["list_projects_api_v1_projects_get"];
         put?: never;
@@ -225,23 +225,67 @@ export interface paths {
         };
         /**
          * Get Project
-         * @description Fetch a single project by ID.
+         * @description Fetch a single accessible project by ID.
          */
         get: operations["get_project_api_v1_projects__project_id__get"];
         put?: never;
         post?: never;
         /**
          * Delete Project
-         * @description Delete an owned project and its tasks.
+         * @description Delete an owned project and its tasks (owner only).
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Project
-         * @description Update project metadata or visibility.
+         * @description Update project metadata or visibility (owner only).
          */
         patch: operations["update_project_api_v1_projects__project_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Members
+         * @description List owner and invited collaborators for an accessible project.
+         */
+        get: operations["list_project_members_api_v1_projects__project_id__members_get"];
+        put?: never;
+        /**
+         * Add Project Member
+         * @description Invite or update a collaborator on an owned project by GitHub username.
+         */
+        post: operations["add_project_member_api_v1_projects__project_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Project Member
+         * @description Remove a collaborator from an owned project.
+         */
+        delete: operations["remove_project_member_api_v1_projects__project_id__members__member_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/repos": {
@@ -255,7 +299,7 @@ export interface paths {
         put?: never;
         /**
          * Attach Project Repo
-         * @description Attach a GitHub repository to a project.
+         * @description Attach a GitHub repository to a project (owner or editor).
          */
         post: operations["attach_project_repo_api_v1_projects__project_id__repos_post"];
         delete?: never;
@@ -296,7 +340,7 @@ export interface paths {
         post?: never;
         /**
          * Unlink Project Repo
-         * @description Unlink a GitHub repository from an owned project.
+         * @description Unlink a GitHub repository from a project (owner only).
          */
         delete: operations["unlink_project_repo_api_v1_projects__project_id__repos__repo_id__delete"];
         options?: never;
@@ -315,9 +359,49 @@ export interface paths {
         put?: never;
         /**
          * Sync Project Commits
-         * @description Sync GitHub repo commits inline or asynchronously via QStash / background task.
+         * @description Sync GitHub repo commits & PRs inline or asynchronously.
          */
         post: operations["sync_project_commits_api_v1_projects__project_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/import-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Project Github Issues
+         * @description Import open GitHub issues from linked repositories as project tasks.
+         */
+        post: operations["import_project_github_issues_api_v1_projects__project_id__import_issues_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/pull-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Pull Requests
+         * @description List synced pull requests across linked repositories.
+         */
+        get: operations["list_project_pull_requests_api_v1_projects__project_id__pull_requests_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -333,7 +417,7 @@ export interface paths {
         };
         /**
          * List Project Sync Jobs
-         * @description List recent repository sync jobs for an owned project.
+         * @description List recent repository sync jobs for a project.
          */
         get: operations["list_project_sync_jobs_api_v1_projects__project_id__sync_jobs_get"];
         put?: never;
@@ -441,7 +525,7 @@ export interface paths {
         };
         /**
          * List Project Tasks
-         * @description List tasks for an owned project with optional search and pagination.
+         * @description List tasks for an accessible project with optional search and pagination.
          */
         get: operations["list_project_tasks_api_v1_projects__project_id__tasks_get"];
         put?: never;
@@ -468,14 +552,14 @@ export interface paths {
         post?: never;
         /**
          * Delete Task
-         * @description Delete an owned project task.
+         * @description Delete a project task (owner or editor).
          */
         delete: operations["delete_task_api_v1_tasks__task_id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Task
-         * @description Update task attributes, status, or schedule.
+         * @description Update task attributes, status, assignee, or schedule.
          */
         patch: operations["update_task_api_v1_tasks__task_id__patch"];
         trace?: never;
@@ -489,7 +573,7 @@ export interface paths {
         };
         /**
          * List Pending Verifications
-         * @description List AI-suggested commit-to-task completions awaiting user review.
+         * @description List AI-suggested commit-to-task completions awaiting review.
          */
         get: operations["list_pending_verifications_api_v1_tasks_pending_verifications_get"];
         put?: never;
@@ -602,6 +686,114 @@ export interface paths {
          * @description Carry unfinished daily goals from one date onto a target date.
          */
         post: operations["rollover_daily_goals_api_v1_goals_daily_rollover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/habits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Habits
+         * @description List recurring habits for the authenticated user.
+         */
+        get: operations["list_habits_api_v1_habits_get"];
+        put?: never;
+        /**
+         * Create Habit
+         * @description Create a recurring daily or weekly habit.
+         */
+        post: operations["create_habit_api_v1_habits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/habits/{habit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Habit
+         * @description Delete an owned habit and its check-ins.
+         */
+        delete: operations["delete_habit_api_v1_habits__habit_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Habit
+         * @description Update habit metadata or active state.
+         */
+        patch: operations["update_habit_api_v1_habits__habit_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/habits/{habit_id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Toggle Habit Checkin
+         * @description Toggle check-in for a date and recalculate current/longest streaks.
+         */
+        post: operations["toggle_habit_checkin_api_v1_habits__habit_id__check_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/retrospectives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Weekly Retrospectives
+         * @description List weekly retrospectives for the current user (newest first).
+         */
+        get: operations["list_weekly_retrospectives_api_v1_retrospectives_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/retrospectives/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate My Weekly Retrospective
+         * @description Generate or refresh the current week's retrospective summary.
+         */
+        post: operations["generate_my_weekly_retrospective_api_v1_retrospectives_generate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1150,6 +1342,85 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HabitCheckinToggleRequest */
+        HabitCheckinToggleRequest: {
+            /**
+             * Checkin Date
+             * Format: date
+             */
+            checkin_date: string;
+        };
+        /** HabitCreate */
+        HabitCreate: {
+            /** Title */
+            title: string;
+            /**
+             * Cadence
+             * @default daily
+             * @enum {string}
+             */
+            cadence: "daily" | "weekly";
+            /**
+             * Target Per Period
+             * @default 1
+             */
+            target_per_period: number;
+            /** Goal Id */
+            goal_id?: string | null;
+        };
+        /** HabitRead */
+        HabitRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Goal Id */
+            goal_id?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Cadence
+             * @enum {string}
+             */
+            cadence: "daily" | "weekly";
+            /** Target Per Period */
+            target_per_period: number;
+            /** Current Streak */
+            current_streak: number;
+            /** Longest Streak */
+            longest_streak: number;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Recent Dates
+             * @default []
+             */
+            recent_dates: string[];
+        };
+        /** HabitUpdate */
+        HabitUpdate: {
+            /** Title */
+            title?: string | null;
+            /** Cadence */
+            cadence?: ("daily" | "weekly") | null;
+            /** Target Per Period */
+            target_per_period?: number | null;
+            /** Goal Id */
+            goal_id?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Status */
@@ -1161,6 +1432,13 @@ export interface components {
              * @default ok
              */
             database: string;
+        };
+        /** ImportIssuesResponse */
+        ImportIssuesResponse: {
+            /** Issues Imported */
+            issues_imported: number;
+            /** Skipped */
+            skipped: number;
         };
         /** IntegrationStatusResponse */
         IntegrationStatusResponse: {
@@ -1250,6 +1528,49 @@ export interface components {
              * @default false
              */
             is_public: boolean;
+        };
+        /** ProjectMemberCreate */
+        ProjectMemberCreate: {
+            /** Username */
+            username: string;
+            /**
+             * Role
+             * @default editor
+             * @enum {string}
+             */
+            role: "editor" | "viewer";
+        };
+        /** ProjectMemberRead */
+        ProjectMemberRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "editor" | "viewer";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** ProjectMilestoneCreate */
         ProjectMilestoneCreate: {
@@ -1360,6 +1681,12 @@ export interface components {
              * @default 0
              */
             progress_percent: number;
+            /**
+             * My Role
+             * @default owner
+             * @enum {string}
+             */
+            my_role: "owner" | "editor" | "viewer";
             /**
              * Repos
              * @default []
@@ -1591,6 +1918,40 @@ export interface components {
             /** Completed At */
             completed_at?: string | null;
         };
+        /** PullRequestEventRead */
+        PullRequestEventRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Repo Id
+             * Format: uuid
+             */
+            project_repo_id: string;
+            /** Pr Number */
+            pr_number: number;
+            /** Title */
+            title: string;
+            /** State */
+            state: string;
+            /** Author Login */
+            author_login: string;
+            /** Html Url */
+            html_url: string;
+            /** Head Branch */
+            head_branch?: string | null;
+            /** Base Branch */
+            base_branch?: string | null;
+            /** Merged At */
+            merged_at?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** RepoWebhookSetupResponse */
         RepoWebhookSetupResponse: {
             /**
@@ -1801,6 +2162,8 @@ export interface components {
             linked_goal_id?: string | null;
             /** Milestone Id */
             milestone_id?: string | null;
+            /** Assignee Id */
+            assignee_id?: string | null;
         };
         /** TaskRead */
         TaskRead: {
@@ -1842,6 +2205,12 @@ export interface components {
             completion_source?: ("manual" | "commit_rule" | "commit_ai" | "commit_import") | null;
             /** Milestone Id */
             milestone_id?: string | null;
+            /** Assignee Id */
+            assignee_id?: string | null;
+            /** Assignee Username */
+            assignee_username?: string | null;
+            /** External Issue Number */
+            external_issue_number?: number | null;
             /** Canvas X */
             canvas_x?: number | null;
             /** Canvas Y */
@@ -1879,6 +2248,8 @@ export interface components {
             linked_goal_id?: string | null;
             /** Milestone Id */
             milestone_id?: string | null;
+            /** Assignee Id */
+            assignee_id?: string | null;
             /** Canvas X */
             canvas_x?: number | null;
             /** Canvas Y */
@@ -1977,6 +2348,44 @@ export interface components {
              * @enum {string}
              */
             decision: "approve" | "dismiss";
+        };
+        /** WeeklyRetrospectiveRead */
+        WeeklyRetrospectiveRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * Week End
+             * Format: date
+             */
+            week_end: string;
+            /** Summary Markdown */
+            summary_markdown: string;
+            /** Highlights Json */
+            highlights_json: string[];
+            /** Metrics Json */
+            metrics_json: {
+                [key: string]: unknown;
+            };
+            /** Generated By */
+            generated_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** WorkspaceSearchResponse */
         WorkspaceSearchResponse: {
@@ -2413,6 +2822,102 @@ export interface operations {
             };
         };
     };
+    list_project_members_api_v1_projects__project_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_member_api_v1_projects__project_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMemberCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_project_member_api_v1_projects__project_id__members__member_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     attach_project_repo_api_v1_projects__project_id__repos_post: {
         parameters: {
             query?: never;
@@ -2531,6 +3036,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_project_github_issues_api_v1_projects__project_id__import_issues_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportIssuesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_pull_requests_api_v1_projects__project_id__pull_requests_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PullRequestEventRead"][];
                 };
             };
             /** @description Validation Error */
@@ -3140,6 +3709,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_habits_api_v1_habits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HabitRead"][];
+                };
+            };
+        };
+    };
+    create_habit_api_v1_habits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HabitCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_habit_api_v1_habits__habit_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_habit_api_v1_habits__habit_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HabitUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    toggle_habit_checkin_api_v1_habits__habit_id__check_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                habit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HabitCheckinToggleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HabitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_weekly_retrospectives_api_v1_retrospectives_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyRetrospectiveRead"][];
+                };
+            };
+        };
+    };
+    generate_my_weekly_retrospective_api_v1_retrospectives_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyRetrospectiveRead"];
                 };
             };
         };

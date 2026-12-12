@@ -357,7 +357,7 @@
           "projects"
         ],
         "summary": "List Projects",
-        "description": "List all projects belonging to the authenticated user.",
+        "description": "List projects owned by or shared with the authenticated user.",
         "operationId": "list_projects_api_v1_projects_get",
         "responses": {
           "200": {
@@ -423,7 +423,7 @@
           "projects"
         ],
         "summary": "Get Project",
-        "description": "Fetch a single project by ID.",
+        "description": "Fetch a single accessible project by ID.",
         "operationId": "get_project_api_v1_projects__project_id__get",
         "parameters": [
           {
@@ -465,7 +465,7 @@
           "projects"
         ],
         "summary": "Update Project",
-        "description": "Update project metadata or visibility.",
+        "description": "Update project metadata or visibility (owner only).",
         "operationId": "update_project_api_v1_projects__project_id__patch",
         "parameters": [
           {
@@ -517,7 +517,7 @@
           "projects"
         ],
         "summary": "Delete Project",
-        "description": "Delete an owned project and its tasks.",
+        "description": "Delete an owned project and its tasks (owner only).",
         "operationId": "delete_project_api_v1_projects__project_id__delete",
         "parameters": [
           {
@@ -548,13 +548,160 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/members": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Members",
+        "description": "List owner and invited collaborators for an accessible project.",
+        "operationId": "list_project_members_api_v1_projects__project_id__members_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectMemberRead"
+                  },
+                  "title": "Response List Project Members Api V1 Projects  Project Id  Members Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Add Project Member",
+        "description": "Invite or update a collaborator on an owned project by GitHub username.",
+        "operationId": "add_project_member_api_v1_projects__project_id__members_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectMemberCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMemberRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/members/{member_id}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Remove Project Member",
+        "description": "Remove a collaborator from an owned project.",
+        "operationId": "remove_project_member_api_v1_projects__project_id__members__member_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/repos": {
       "post": {
         "tags": [
           "projects"
         ],
         "summary": "Attach Project Repo",
-        "description": "Attach a GitHub repository to a project.",
+        "description": "Attach a GitHub repository to a project (owner or editor).",
         "operationId": "attach_project_repo_api_v1_projects__project_id__repos_post",
         "parameters": [
           {
@@ -662,7 +809,7 @@
           "projects"
         ],
         "summary": "Unlink Project Repo",
-        "description": "Unlink a GitHub repository from an owned project.",
+        "description": "Unlink a GitHub repository from a project (owner only).",
         "operationId": "unlink_project_repo_api_v1_projects__project_id__repos__repo_id__delete",
         "parameters": [
           {
@@ -709,7 +856,7 @@
           "projects"
         ],
         "summary": "Sync Project Commits",
-        "description": "Sync GitHub repo commits inline or asynchronously via QStash / background task.",
+        "description": "Sync GitHub repo commits & PRs inline or asynchronously.",
         "operationId": "sync_project_commits_api_v1_projects__project_id__sync_post",
         "parameters": [
           {
@@ -767,13 +914,117 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/import-issues": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Import Project Github Issues",
+        "description": "Import open GitHub issues from linked repositories as project tasks.",
+        "operationId": "import_project_github_issues_api_v1_projects__project_id__import_issues_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportIssuesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/pull-requests": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Pull Requests",
+        "description": "List synced pull requests across linked repositories.",
+        "operationId": "list_project_pull_requests_api_v1_projects__project_id__pull_requests_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PullRequestEventRead"
+                  },
+                  "title": "Response List Project Pull Requests Api V1 Projects  Project Id  Pull Requests Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/sync-jobs": {
       "get": {
         "tags": [
           "projects"
         ],
         "summary": "List Project Sync Jobs",
-        "description": "List recent repository sync jobs for an owned project.",
+        "description": "List recent repository sync jobs for a project.",
         "operationId": "list_project_sync_jobs_api_v1_projects__project_id__sync_jobs_get",
         "parameters": [
           {
@@ -1171,7 +1422,7 @@
           "tasks"
         ],
         "summary": "List Project Tasks",
-        "description": "List tasks for an owned project with optional search and pagination.",
+        "description": "List tasks for an accessible project with optional search and pagination.",
         "operationId": "list_project_tasks_api_v1_projects__project_id__tasks_get",
         "parameters": [
           {
@@ -1310,7 +1561,7 @@
           "tasks"
         ],
         "summary": "Update Task",
-        "description": "Update task attributes, status, or schedule.",
+        "description": "Update task attributes, status, assignee, or schedule.",
         "operationId": "update_task_api_v1_tasks__task_id__patch",
         "parameters": [
           {
@@ -1362,7 +1613,7 @@
           "tasks"
         ],
         "summary": "Delete Task",
-        "description": "Delete an owned project task.",
+        "description": "Delete a project task (owner or editor).",
         "operationId": "delete_task_api_v1_tasks__task_id__delete",
         "parameters": [
           {
@@ -1399,7 +1650,7 @@
           "tasks"
         ],
         "summary": "List Pending Verifications",
-        "description": "List AI-suggested commit-to-task completions awaiting user review.",
+        "description": "List AI-suggested commit-to-task completions awaiting review.",
         "operationId": "list_pending_verifications_api_v1_tasks_pending_verifications_get",
         "responses": {
           "200": {
@@ -1723,6 +1974,263 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/habits": {
+      "get": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "List Habits",
+        "description": "List recurring habits for the authenticated user.",
+        "operationId": "list_habits_api_v1_habits_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HabitRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Habits Api V1 Habits Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Create Habit",
+        "description": "Create a recurring daily or weekly habit.",
+        "operationId": "create_habit_api_v1_habits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HabitCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/habits/{habit_id}": {
+      "patch": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Update Habit",
+        "description": "Update habit metadata or active state.",
+        "operationId": "update_habit_api_v1_habits__habit_id__patch",
+        "parameters": [
+          {
+            "name": "habit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Habit Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HabitUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Delete Habit",
+        "description": "Delete an owned habit and its check-ins.",
+        "operationId": "delete_habit_api_v1_habits__habit_id__delete",
+        "parameters": [
+          {
+            "name": "habit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Habit Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/habits/{habit_id}/check-in": {
+      "post": {
+        "tags": [
+          "habits"
+        ],
+        "summary": "Toggle Habit Checkin",
+        "description": "Toggle check-in for a date and recalculate current/longest streaks.",
+        "operationId": "toggle_habit_checkin_api_v1_habits__habit_id__check_in_post",
+        "parameters": [
+          {
+            "name": "habit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Habit Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HabitCheckinToggleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/retrospectives": {
+      "get": {
+        "tags": [
+          "retrospectives"
+        ],
+        "summary": "List Weekly Retrospectives",
+        "description": "List weekly retrospectives for the current user (newest first).",
+        "operationId": "list_weekly_retrospectives_api_v1_retrospectives_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WeeklyRetrospectiveRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Weekly Retrospectives Api V1 Retrospectives Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/retrospectives/generate": {
+      "post": {
+        "tags": [
+          "retrospectives"
+        ],
+        "summary": "Generate My Weekly Retrospective",
+        "description": "Generate or refresh the current week's retrospective summary.",
+        "operationId": "generate_my_weekly_retrospective_api_v1_retrospectives_generate_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyRetrospectiveRead"
                 }
               }
             }
@@ -3105,6 +3613,214 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HabitCheckinToggleRequest": {
+        "properties": {
+          "checkin_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Checkin Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checkin_date"
+        ],
+        "title": "HabitCheckinToggleRequest"
+      },
+      "HabitCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "cadence": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Cadence",
+            "default": "daily"
+          },
+          "target_per_period": {
+            "type": "integer",
+            "maximum": 21.0,
+            "minimum": 1.0,
+            "title": "Target Per Period",
+            "default": 1
+          },
+          "goal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "HabitCreate"
+      },
+      "HabitRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "goal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "cadence": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Cadence"
+          },
+          "target_per_period": {
+            "type": "integer",
+            "title": "Target Per Period"
+          },
+          "current_streak": {
+            "type": "integer",
+            "title": "Current Streak"
+          },
+          "longest_streak": {
+            "type": "integer",
+            "title": "Longest Streak"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "recent_dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Recent Dates",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "title",
+          "cadence",
+          "target_per_period",
+          "current_streak",
+          "longest_streak",
+          "is_active",
+          "created_at"
+        ],
+        "title": "HabitRead"
+      },
+      "HabitUpdate": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "target_per_period": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 21.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Per Period"
+          },
+          "goal_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Id"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "title": "HabitUpdate"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -3127,6 +3843,24 @@
           "service"
         ],
         "title": "HealthResponse"
+      },
+      "ImportIssuesResponse": {
+        "properties": {
+          "issues_imported": {
+            "type": "integer",
+            "title": "Issues Imported"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "issues_imported",
+          "skipped"
+        ],
+        "title": "ImportIssuesResponse"
       },
       "IntegrationStatusResponse": {
         "properties": {
@@ -3315,6 +4049,88 @@
           "key_prefix"
         ],
         "title": "ProjectCreate"
+      },
+      "ProjectMemberCreate": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Username"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "editor",
+              "viewer"
+            ],
+            "title": "Role",
+            "default": "editor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "title": "ProjectMemberCreate"
+      },
+      "ProjectMemberRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ],
+            "title": "Role"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "user_id",
+          "username",
+          "role",
+          "created_at"
+        ],
+        "title": "ProjectMemberRead"
       },
       "ProjectMilestoneCreate": {
         "properties": {
@@ -3578,6 +4394,16 @@
             "type": "number",
             "title": "Progress Percent",
             "default": 0.0
+          },
+          "my_role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ],
+            "title": "My Role",
+            "default": "owner"
           },
           "repos": {
             "items": {
@@ -4137,6 +4963,91 @@
         ],
         "title": "PublicTaskRead"
       },
+      "PullRequestEventRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_repo_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Repo Id"
+          },
+          "pr_number": {
+            "type": "integer",
+            "title": "Pr Number"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "author_login": {
+            "type": "string",
+            "title": "Author Login"
+          },
+          "html_url": {
+            "type": "string",
+            "title": "Html Url"
+          },
+          "head_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Branch"
+          },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
+          "merged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_repo_id",
+          "pr_number",
+          "title",
+          "state",
+          "author_login",
+          "html_url",
+          "updated_at"
+        ],
+        "title": "PullRequestEventRead"
+      },
       "RepoWebhookSetupResponse": {
         "properties": {
           "repo_id": {
@@ -4634,6 +5545,18 @@
               }
             ],
             "title": "Milestone Id"
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
           }
         },
         "type": "object",
@@ -4769,6 +5692,40 @@
               }
             ],
             "title": "Milestone Id"
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "assignee_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Username"
+          },
+          "external_issue_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Issue Number"
           },
           "canvas_x": {
             "anyOf": [
@@ -4949,6 +5906,18 @@
               }
             ],
             "title": "Milestone Id"
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
           },
           "canvas_x": {
             "anyOf": [
@@ -5260,6 +6229,68 @@
           "decision"
         ],
         "title": "VerificationReviewRequest"
+      },
+      "WeeklyRetrospectiveRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "week_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Week Start"
+          },
+          "week_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Week End"
+          },
+          "summary_markdown": {
+            "type": "string",
+            "title": "Summary Markdown"
+          },
+          "highlights_json": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Highlights Json"
+          },
+          "metrics_json": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metrics Json"
+          },
+          "generated_by": {
+            "type": "string",
+            "title": "Generated By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "week_start",
+          "week_end",
+          "summary_markdown",
+          "highlights_json",
+          "metrics_json",
+          "generated_by",
+          "created_at"
+        ],
+        "title": "WeeklyRetrospectiveRead"
       },
       "WorkspaceSearchResponse": {
         "properties": {

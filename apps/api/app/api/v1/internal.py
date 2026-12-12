@@ -10,6 +10,8 @@ from app.core.database import get_db
 from app.models.project import Project, ProjectRepo
 from app.services.sync_service import (
     execute_sync_job,
+    process_issues_webhook_payload,
+    process_pull_request_webhook_payload,
     process_push_webhook_payload,
     verify_qstash_or_internal_signature,
 )
@@ -49,6 +51,7 @@ async def process_queued_webhook(
         )
 
     envelope = await request.json()
+    event_name = str(envelope.get("event") or "push")
     payload: dict[str, Any] = envelope.get("payload") or {}
     repo_info = payload.get("repository") or {}
     github_repo_id = repo_info.get("id")
@@ -72,4 +75,12 @@ async def process_queued_webhook(
     if not linked_repos:
         return {"ok": True, "commits_ingested": 0}
 
+    if event_name == "pull_request":
+        return await process_pull_request_webhook_payload(
+            db, payload=payload, linked_repos=linked_repos
+        )
+    if event_name == "issues":
+        return await process_issues_webhook_payload(
+            db, payload=payload, linked_repos=linked_repos
+        )
     return await process_push_webhook_payload(db, payload=payload, linked_repos=linked_repos)

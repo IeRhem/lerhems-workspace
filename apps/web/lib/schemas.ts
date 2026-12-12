@@ -112,6 +112,7 @@ export const projectTaskFormSchema = z
       .refine((val) => val === "" || HHMM_RE.test(val), "Use HH:MM time"),
     linked_goal_id: z.string(),
     milestone_id: z.string(),
+    assignee_id: z.string(),
   })
   .superRefine((data, ctx) => {
     if (
@@ -171,3 +172,34 @@ export const deleteAccountSchema = z.object({
 })
 
 export type DeleteAccountFormValues = z.infer<typeof deleteAccountSchema>
+
+export const habitFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Habit title is required")
+    .max(240, "Title must be 240 characters or less"),
+  cadence: z.enum(["daily", "weekly"]),
+  target_per_period: z
+    .string()
+    .refine(
+      (val) => {
+        const num = Number(val)
+        return Number.isInteger(num) && num >= 1 && num <= 21
+      },
+      "Enter a target between 1 and 21"
+    ),
+})
+
+export type HabitFormValues = z.infer<typeof habitFormSchema>
+
+export const projectMemberFormSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(1, "GitHub username is required")
+    .max(100, "Username must be 100 characters or less"),
+  role: z.enum(["editor", "viewer"]),
+})
+
+export type ProjectMemberFormValues = z.infer<typeof projectMemberFormSchema>

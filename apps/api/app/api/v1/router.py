@@ -4,10 +4,12 @@ from app.api.v1 import (
     auth,
     dashboard,
     goals,
+    habits,
     health,
     internal,
     projects,
     public,
+    retrospectives,
     search,
     tasks,
     webhooks,
@@ -19,6 +21,8 @@ api_v1_router.include_router(auth.router)
 api_v1_router.include_router(projects.router)
 api_v1_router.include_router(tasks.router)
 api_v1_router.include_router(goals.router)
+api_v1_router.include_router(habits.router)
+api_v1_router.include_router(retrospectives.router)
 api_v1_router.include_router(dashboard.router)
 api_v1_router.include_router(search.router)
 api_v1_router.include_router(webhooks.router)

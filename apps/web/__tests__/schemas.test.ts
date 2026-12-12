@@ -4,9 +4,11 @@ import {
   commandQuickCaptureSchema,
   deleteAccountSchema,
   goalFormSchema,
+  habitFormSchema,
   milestoneFormSchema,
   projectEditFormSchema,
   projectFormSchema,
+  projectMemberFormSchema,
   projectTaskFormSchema,
   quickTaskFormSchema,
 } from "@/lib/schemas"
@@ -96,6 +98,7 @@ describe("Workspace Zod form schemas", () => {
       scheduled_end_time: "10:30",
       linked_goal_id: "none",
       milestone_id: "none",
+      assignee_id: "none",
     })
     expect(validTask.success).toBe(true)
 
@@ -108,6 +111,7 @@ describe("Workspace Zod form schemas", () => {
       scheduled_end_time: "13:00",
       linked_goal_id: "none",
       milestone_id: "none",
+      assignee_id: "none",
     })
     expect(invalidTimeOrder.success).toBe(false)
 
@@ -134,5 +138,15 @@ describe("Workspace Zod form schemas", () => {
 
     expect(commandQuickCaptureSchema.safeParse({ title: "Daily commit" }).success).toBe(true)
     expect(deleteAccountSchema.safeParse({ confirm_username: "builder" }).success).toBe(true)
+    expect(
+      habitFormSchema.safeParse({
+        title: "Daily commit",
+        cadence: "daily",
+        target_per_period: "1",
+      }).success
+    ).toBe(true)
+    expect(
+      projectMemberFormSchema.safeParse({ username: "octocat", role: "editor" }).success
+    ).toBe(true)
   })
 })

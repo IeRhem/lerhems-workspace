@@ -394,3 +394,49 @@ async def create_repo_webhook(
     except httpx.HTTPError as exc:
         logger.warning("GitHub webhook auto-registration failed for %s: %s", full_name, exc)
     return None
+
+
+async def list_repo_pull_requests(
+    access_token: str,
+    full_name: str,
+    per_page: int = 50,
+) -> list[dict[str, Any]]:
+    """Fetch recent pull requests for a repository."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/vnd.github+json",
+    }
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.get(
+            f"{GITHUB_API_BASE}/repos/{full_name}/pulls",
+            headers=headers,
+            params={"state": "all", "sort": "updated", "direction": "desc", "per_page": per_page},
+        )
+        _warn_if_rate_limited(resp, f"/repos/{full_name}/pulls")
+        resp.raise_for_status()
+        items = resp.json()
+        return items if isinstance(items, list) else []
+
+
+async def list_repo_issues(
+    access_token: str,
+    full_name: str,
+    per_page: int = 50,
+) -> list[dict[str, Any]]:
+    """Fetch open repository issues (filtering out pull requests)."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/vnd.github+json",
+    }
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.get(
+            f"{GITHUB_API_BASE}/repos/{full_name}/issues",
+            headers=headers,
+            params={"state": "open", "per_page": per_page},
+        )
+        _warn_if_rate_limited(resp, f"/repos/{full_name}/issues")
+        resp.raise_for_status()
+        items = resp.json()
+        if not isinstance(items, list):
+            return []
+        return [item for item in items if isinstance(item, dict) and "pull_request" not in item]

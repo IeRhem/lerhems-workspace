@@ -13,12 +13,31 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.models.project import CommitEvent, Project, ProjectRepo, SyncJob
+from app.models.project import (
+    CommitEvent,
+    Project,
+    ProjectRepo,
+    ProjectTask,
+    PullRequestEvent,
+    SyncJob,
+)
 from app.models.user import GitHubInstallation, User
-from app.services.commit_import import import_commits_as_tasks, is_merge_commit
-from app.services.commit_matcher import GeminiCommitMatcher, process_commit_for_project
+from app.services.commit_import import (
+    import_commits_as_tasks,
+    insert_task_with_unique_key,
+    is_merge_commit,
+)
+from app.services.commit_matcher import (
+    GeminiCommitMatcher,
+    match_task_keys_deterministic,
+    process_commit_for_project,
+)
 from app.services.github_auth import refresh_and_save_token, resolve_github_access_token
-from app.services.github_client import get_commit_detail, list_repo_commits
+from app.services.github_client import (
+    get_commit_detail,
+    list_repo_commits,
+    list_repo_pull_requests,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +271,15 @@ async def execute_sync_job(
 
             repo.last_synced_at = now
 
+            # Best-effort sync of recent Pull Requests alongside commit history
+            try:
+                raw_prs = await list_repo_pull_requests(token, repo.full_name, per_page=30)
+                for pr in raw_prs:
+                    if isinstance(pr, dict) and pr.get("number") is not None:
+                        await upsert_pull_request_event(db, repo.id, pr)
+            except httpx.HTTPError:
+                logger.info("Skipping PR sync for %s (non-fatal HTTP error)", repo.full_name)
+
         import_result = await import_commits_as_tasks(db, project)
 
         job.commits_ingested = commits_ingested
@@ -427,4 +455,179 @@ async def process_push_webhook_payload(
         "suggestions_created": suggestions_created,
         "tasks_imported": tasks_imported,
         "milestones_created": milestones_created,
+    }
+
+
+def _parse_iso_dt(raw: Any) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+async def upsert_pull_request_event(
+    db: AsyncSession,
+    project_repo_id: uuid.UUID,
+    pr: dict[str, Any],
+) -> PullRequestEvent:
+    """Create or update a PullRequestEvent record from GitHub PR JSON."""
+    pr_number = int(pr["number"])
+    stmt = select(PullRequestEvent).where(
+        PullRequestEvent.project_repo_id == project_repo_id,
+        PullRequestEvent.pr_number == pr_number,
+    )
+    existing = (await db.execute(stmt)).scalar_one_or_none()
+    merged_at = _parse_iso_dt(pr.get("merged_at"))
+    state = "merged" if merged_at is not None else str(pr.get("state") or "open")
+    updated_at = _parse_iso_dt(pr.get("updated_at")) or datetime.now(UTC)
+    author_login = str((pr.get("user") or {}).get("login") or "unknown")
+    head_branch = (pr.get("head") or {}).get("ref")
+    base_branch = (pr.get("base") or {}).get("ref")
+
+    if existing is None:
+        record = PullRequestEvent(
+            project_repo_id=project_repo_id,
+            pr_number=pr_number,
+            title=str(pr.get("title") or f"PR #{pr_number}")[:300],
+            state=state,
+            author_login=author_login[:120],
+            html_url=str(pr.get("html_url") or ""),
+            head_branch=str(head_branch)[:120] if head_branch else None,
+            base_branch=str(base_branch)[:120] if base_branch else None,
+            merged_at=merged_at,
+            updated_at=updated_at,
+        )
+        db.add(record)
+        await db.flush()
+        return record
+
+    existing.title = str(pr.get("title") or existing.title)[:300]
+    existing.state = state
+    existing.html_url = str(pr.get("html_url") or existing.html_url)
+    existing.head_branch = str(head_branch)[:120] if head_branch else existing.head_branch
+    existing.base_branch = str(base_branch)[:120] if base_branch else existing.base_branch
+    existing.merged_at = merged_at or existing.merged_at
+    existing.updated_at = updated_at
+    await db.flush()
+    return existing
+
+
+async def process_pull_request_webhook_payload(
+    db: AsyncSession,
+    *,
+    payload: dict[str, Any],
+    linked_repos: list[ProjectRepo],
+) -> dict[str, Any]:
+    """Upsert PR state and auto-complete matching open tasks when merged."""
+    pr = payload.get("pull_request")
+    if not isinstance(pr, dict) or pr.get("number") is None:
+        return {"ok": True, "prs_synced": 0, "tasks_auto_completed": 0}
+
+    prs_synced = 0
+    tasks_auto_completed = 0
+    is_merged = bool(payload.get("action") == "closed" and pr.get("merged"))
+    title = str(pr.get("title") or "")
+    body = str(pr.get("body") or "")
+    head_branch = (pr.get("head") or {}).get("ref")
+    now = datetime.now(UTC)
+
+    for repo in linked_repos:
+        await upsert_pull_request_event(db, repo.id, pr)
+        prs_synced += 1
+
+        if is_merged:
+            open_stmt = select(ProjectTask).where(
+                ProjectTask.project_id == repo.project_id,
+                ProjectTask.status != "done",
+            )
+            open_tasks = list((await db.execute(open_stmt)).scalars().all())
+            matches = match_task_keys_deterministic(
+                commit_message=f"{title}\n{body}",
+                branch=str(head_branch) if head_branch else None,
+                open_tasks=open_tasks,
+            )
+            for match in matches:
+                match.task.status = "done"
+                match.task.completion_source = "commit_rule"
+                match.task.completed_at = now
+                tasks_auto_completed += 1
+
+    await db.commit()
+    return {
+        "ok": True,
+        "prs_synced": prs_synced,
+        "tasks_auto_completed": tasks_auto_completed,
+    }
+
+
+async def process_issues_webhook_payload(
+    db: AsyncSession,
+    *,
+    payload: dict[str, Any],
+    linked_repos: list[ProjectRepo],
+) -> dict[str, Any]:
+    """Sync GitHub issue open/close events with project tasks."""
+    issue = payload.get("issue")
+    action = str(payload.get("action") or "")
+    if not isinstance(issue, dict) or issue.get("number") is None or "pull_request" in issue:
+        return {"ok": True, "issues_imported": 0, "issues_closed": 0}
+
+    issue_number = int(issue["number"])
+    issue_title = str(issue.get("title") or f"Issue #{issue_number}")[:240]
+    issue_body = str(issue.get("body") or "").strip()
+    issue_url = str(issue.get("html_url") or "")
+    now = datetime.now(UTC)
+
+    issues_imported = 0
+    issues_closed = 0
+
+    for repo in linked_repos:
+        existing_stmt = select(ProjectTask).where(
+            ProjectTask.project_id == repo.project_id,
+            ProjectTask.external_issue_number == issue_number,
+        )
+        existing_task = (await db.execute(existing_stmt)).scalar_one_or_none()
+
+        if action == "closed":
+            if existing_task is not None and existing_task.status != "done":
+                existing_task.status = "done"
+                existing_task.completion_source = "commit_rule"
+                existing_task.completed_at = now
+                issues_closed += 1
+        elif action in {"opened", "reopened"}:
+            if existing_task is None:
+                desc = f"{issue_body}\n\nGitHub Issue #{issue_number}: {issue_url}".strip()
+                def _build_webhook_issue_task(
+                    key: str,
+                    _num: int = issue_number,
+                    _title: str = issue_title,
+                    _desc: str = desc,
+                    _repo: ProjectRepo = repo,
+                ) -> ProjectTask:
+                    return ProjectTask(
+                        project_id=_repo.project_id,
+                        task_key=key,
+                        title=_title,
+                        description=_desc,
+                        status="todo",
+                        priority="medium",
+                        external_issue_number=_num,
+                        source_repo_full_name=_repo.full_name,
+                    )
+
+                await insert_task_with_unique_key(
+                    db, repo.project_id, _build_webhook_issue_task
+                )
+                issues_imported += 1
+            elif action == "reopened" and existing_task.status == "done":
+                existing_task.status = "todo"
+                existing_task.completed_at = None
+
+    await db.commit()
+    return {
+        "ok": True,
+        "issues_imported": issues_imported,
+        "issues_closed": issues_closed,
     }
