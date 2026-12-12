@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, qa]
+  pull_request:
+
+jobs:
+  api:
+    name: Backend API (ruff, pytest, alembic)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Lint with ruff
+        run: uv run ruff check .
+      - name: Run pytest suite
+        run: uv run pytest
+      - name: Verify Alembic migrations (upgrade -> downgrade -> upgrade)
+        env:
+          DATABASE_URL: sqlite+aiosqlite:////tmp/ci_migrations.db
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+
+  web:
+    name: Frontend & Packages (lint, typecheck, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+      - name: Install workspace packages
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit & Component Tests
+        run: pnpm --filter web test
+      - name: Build
+        run: pnpm build
+
+  openapi-check:
+    name: OpenAPI Contract Drift Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          cd apps/api && uv sync --frozen
+      - name: Regenerate OpenAPI client and verify no drift
+        run: |
+          pnpm openapi:sync
+          git diff --exit-code packages/api-client
