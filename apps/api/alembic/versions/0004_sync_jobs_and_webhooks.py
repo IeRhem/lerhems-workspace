@@ -1,6 +1,6 @@
 """Add sync jobs, daily AI usage quotas, and per-repo webhook secrets
 
-Revision ID: 0004_p0_sync_jobs_and_webhook_secrets
+Revision ID: 0004_sync_jobs_and_webhooks
 Revises: 0003_provenance_keys_and_stats
 Create Date: 2026-12-11 23:20:00.000000
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0004_p0_sync_jobs_and_webhook_secrets"
+revision: str = "0004_sync_jobs_and_webhooks"
 down_revision: str | Sequence[str] | None = "0003_provenance_keys_and_stats"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

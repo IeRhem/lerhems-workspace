@@ -1,7 +1,7 @@
 """Add pull request events, habits, weekly retrospectives, project members, and task assignees
 
-Revision ID: 0005_p3_prs_habits_retro_and_members
-Revises: 0004_p0_sync_jobs_and_webhook_secrets
+Revision ID: 0005_prs_habits_retro_members
+Revises: 0004_sync_jobs_and_webhooks
 Create Date: 2026-12-12 00:45:00.000000
 """
 
@@ -12,8 +12,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0005_p3_prs_habits_retro_and_members"
-down_revision: str | Sequence[str] | None = "0004_p0_sync_jobs_and_webhook_secrets"
+revision: str = "0005_prs_habits_retro_members"
+down_revision: str | Sequence[str] | None = "0004_sync_jobs_and_webhooks"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
