@@ -1,13 +1,22 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+API_DIR = Path(__file__).resolve().parents[2]
+REPO_ROOT = API_DIR.parents[1]
+
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables and .env."""
+    """Application settings loaded from environment variables and .env files."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(
+            API_DIR / ".env",
+            REPO_ROOT / ".env",
+            REPO_ROOT / ".env.local",
+            API_DIR / ".env.local",
+        ),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -31,17 +40,23 @@ class Settings(BaseSettings):
     github_client_secret: str = ""
     github_oauth_redirect_uri: str = "http://localhost:3000/api/v1/auth/github/callback"
     github_app_id: str = ""
+    github_app_slug: str = ""
     github_app_private_key: str = ""
     github_webhook_secret: str = ""
 
     # Gemini AI (Tier 2 Commit Matching)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_daily_limit_per_user: int = 100
 
-    # Upstash Redis & QStash (Optional in local dev)
+    # Upstash Redis, QStash & Observability (Optional in local dev)
     upstash_redis_rest_url: str = ""
     upstash_redis_rest_token: str = ""
     qstash_token: str = ""
+    qstash_callback_base_url: str = ""
+    qstash_current_signing_key: str = ""
+    qstash_next_signing_key: str = ""
+    sentry_dsn: str = ""
 
     @property
     def is_production(self) -> bool:

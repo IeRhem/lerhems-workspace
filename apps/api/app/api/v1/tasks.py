@@ -1,15 +1,22 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.goal import Goal
-from app.models.project import CommitEvent, Project, ProjectTask, TaskCommitLink
+from app.models.project import (
+    CommitEvent,
+    Project,
+    ProjectMember,
+    ProjectMilestone,
+    ProjectTask,
+    TaskCommitLink,
+)
 from app.models.user import User
 from app.schemas.task import (
     PendingVerificationRead,
@@ -19,66 +26,115 @@ from app.schemas.task import (
     TaskUpdate,
     VerificationReviewRequest,
 )
+from app.services.commit_import import insert_task_with_unique_key
+from app.services.project_access import get_accessible_project
 
 router = APIRouter(tags=["tasks"])
 
 
-async def _get_owned_project_or_404(
-    project_id: uuid.UUID,
-    user_id: uuid.UUID,
+def _serialize_task(task: ProjectTask) -> TaskRead:
+    return TaskRead(
+        id=task.id,
+        project_id=task.project_id,
+        task_key=task.task_key,
+        title=task.title,
+        description=task.description,
+        status=task.status,  # type: ignore[arg-type]
+        priority=task.priority,  # type: ignore[arg-type]
+        due_date=task.due_date,
+        scheduled_start=task.scheduled_start,
+        scheduled_end=task.scheduled_end,
+        linked_goal_id=task.linked_goal_id,
+        completion_source=task.completion_source,  # type: ignore[arg-type]
+        milestone_id=task.milestone_id,
+        assignee_id=task.assignee_id,
+        assignee_username=task.assignee.username if task.assignee else None,
+        external_issue_number=task.external_issue_number,
+        canvas_x=task.canvas_x,
+        canvas_y=task.canvas_y,
+        completed_at=task.completed_at,
+        created_at=task.created_at,
+        commit_links=[TaskCommitLinkRead.model_validate(link) for link in task.commit_links],
+    )
+
+
+async def _validate_assignee_on_project(
+    assignee_id: uuid.UUID,
+    project: Project,
     db: AsyncSession,
-) -> Project:
-    stmt = select(Project).where(Project.id == project_id, Project.user_id == user_id)
-    project = (await db.execute(stmt)).scalar_one_or_none()
-    if project is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-    return project
+) -> None:
+    if assignee_id == project.user_id:
+        return
+    stmt = select(ProjectMember.id).where(
+        ProjectMember.project_id == project.id,
+        ProjectMember.user_id == assignee_id,
+    )
+    if (await db.execute(stmt)).scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Assignee must be a member of this project",
+        )
 
 
-async def _get_owned_task_or_404(
+async def _get_accessible_task_or_404(
     task_id: uuid.UUID,
     user_id: uuid.UUID,
     db: AsyncSession,
+    *,
+    require_write: bool = False,
 ) -> ProjectTask:
     stmt = (
         select(ProjectTask)
-        .join(Project, Project.id == ProjectTask.project_id)
-        .options(selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event))
-        .where(ProjectTask.id == task_id, Project.user_id == user_id)
+        .options(
+            selectinload(ProjectTask.assignee),
+            selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event),
+        )
+        .where(ProjectTask.id == task_id)
     )
     task = (await db.execute(stmt)).scalar_one_or_none()
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+
+    allowed = ("owner", "editor") if require_write else ("owner", "editor", "viewer")
+    await get_accessible_project(
+        task.project_id,
+        user_id,
+        db,
+        allowed_roles=allowed,
+        load_details=False,
+    )
     return task
-
-
-def _next_task_number(existing_keys: list[str], prefix: str) -> int:
-    highest = 0
-    expected_head = f"{prefix.upper()}-"
-    for key in existing_keys:
-        if key.upper().startswith(expected_head):
-            suffix = key[len(expected_head) :]
-            if suffix.isdigit():
-                highest = max(highest, int(suffix))
-    return highest + 1
 
 
 @router.get("/projects/{project_id}/tasks", response_model=list[TaskRead])
 async def list_project_tasks(
     project_id: uuid.UUID,
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[TaskRead]:
-    """List tasks for an owned project."""
-    await _get_owned_project_or_404(project_id, current_user.id, db)
+    """List tasks for an accessible project with optional search and pagination."""
+    await get_accessible_project(project_id, current_user.id, db, load_details=False)
     stmt = (
         select(ProjectTask)
-        .options(selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event))
+        .options(
+            selectinload(ProjectTask.assignee),
+            selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event),
+        )
         .where(ProjectTask.project_id == project_id)
-        .order_by(ProjectTask.created_at.desc())
     )
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        stmt = stmt.where(
+            ProjectTask.title.ilike(term)
+            | ProjectTask.task_key.ilike(term)
+            | ProjectTask.description.ilike(term)
+        )
+    stmt = stmt.order_by(ProjectTask.created_at.desc()).offset(offset).limit(limit)
     tasks = (await db.execute(stmt)).scalars().all()
-    return [TaskRead.model_validate(task) for task in tasks]
+    return [_serialize_task(task) for task in tasks]
 
 
 @router.post(
@@ -93,7 +149,13 @@ async def create_project_task(
     db: AsyncSession = Depends(get_db),
 ) -> TaskRead:
     """Create a task inside a project with an auto-generated task key."""
-    project = await _get_owned_project_or_404(project_id, current_user.id, db)
+    project, _ = await get_accessible_project(
+        project_id,
+        current_user.id,
+        db,
+        allowed_roles=("owner", "editor"),
+        load_details=False,
+    )
 
     if payload.linked_goal_id is not None:
         goal_stmt = select(Goal.id).where(
@@ -106,32 +168,46 @@ async def create_project_task(
                 detail="Linked goal not found",
             )
 
-    existing_keys_stmt = select(ProjectTask.task_key).where(ProjectTask.project_id == project.id)
-    existing_keys = list((await db.execute(existing_keys_stmt)).scalars().all())
-    next_num = _next_task_number(existing_keys, project.key_prefix)
-    task_key = f"{project.key_prefix.upper()}-{next_num}"
+    if payload.milestone_id is not None:
+        ms_stmt = select(ProjectMilestone.id).where(
+            ProjectMilestone.id == payload.milestone_id,
+            ProjectMilestone.project_id == project.id,
+        )
+        if (await db.execute(ms_stmt)).scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Milestone not found",
+            )
+
+    if payload.assignee_id is not None:
+        await _validate_assignee_on_project(payload.assignee_id, project, db)
 
     completed_at = datetime.now(UTC) if payload.status == "done" else None
     completion_source = "manual" if payload.status == "done" else None
 
-    task = ProjectTask(
-        project_id=project.id,
-        task_key=task_key,
-        title=payload.title,
-        description=payload.description,
-        status=payload.status,
-        priority=payload.priority,
-        due_date=payload.due_date,
-        scheduled_start=payload.scheduled_start,
-        scheduled_end=payload.scheduled_end,
-        linked_goal_id=payload.linked_goal_id,
-        completion_source=completion_source,
-        completed_at=completed_at,
+    task = await insert_task_with_unique_key(
+        db,
+        project.id,
+        lambda key: ProjectTask(
+            project_id=project.id,
+            task_key=key,
+            title=payload.title,
+            description=payload.description,
+            status=payload.status,
+            priority=payload.priority,
+            due_date=payload.due_date,
+            scheduled_start=payload.scheduled_start,
+            scheduled_end=payload.scheduled_end,
+            linked_goal_id=payload.linked_goal_id,
+            milestone_id=payload.milestone_id,
+            assignee_id=payload.assignee_id,
+            completion_source=completion_source,
+            completed_at=completed_at,
+        ),
     )
-    db.add(task)
     await db.commit()
-    reloaded = await _get_owned_task_or_404(task.id, current_user.id, db)
-    return TaskRead.model_validate(reloaded)
+    reloaded = await _get_accessible_task_or_404(task.id, current_user.id, db)
+    return _serialize_task(reloaded)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
@@ -141,8 +217,8 @@ async def update_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TaskRead:
-    """Update task attributes, status, or schedule."""
-    task = await _get_owned_task_or_404(task_id, current_user.id, db)
+    """Update task attributes, status, assignee, or schedule."""
+    task = await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
     updates = payload.model_dump(exclude_unset=True)
 
     if "linked_goal_id" in updates and updates["linked_goal_id"] is not None:
@@ -155,6 +231,22 @@ async def update_task(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Linked goal not found",
             )
+
+    if "milestone_id" in updates and updates["milestone_id"] is not None:
+        ms_stmt = select(ProjectMilestone.id).where(
+            ProjectMilestone.id == updates["milestone_id"],
+            ProjectMilestone.project_id == task.project_id,
+        )
+        if (await db.execute(ms_stmt)).scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Milestone not found",
+            )
+
+    if "assignee_id" in updates and updates["assignee_id"] is not None:
+        project = await db.get(Project, task.project_id)
+        if project is not None:
+            await _validate_assignee_on_project(updates["assignee_id"], project, db)
 
     prev_status = task.status
     for field, value in updates.items():
@@ -169,8 +261,8 @@ async def update_task(
             task.completion_source = None
 
     await db.commit()
-    reloaded = await _get_owned_task_or_404(task.id, current_user.id, db)
-    return TaskRead.model_validate(reloaded)
+    reloaded = await _get_accessible_task_or_404(task.id, current_user.id, db)
+    return _serialize_task(reloaded)
 
 
 @router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -179,8 +271,8 @@ async def delete_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete an owned project task."""
-    task = await _get_owned_task_or_404(task_id, current_user.id, db)
+    """Delete a project task (owner or editor)."""
+    task = await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
     await db.delete(task)
     await db.commit()
 
@@ -190,14 +282,18 @@ async def list_pending_verifications(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[PendingVerificationRead]:
-    """List AI-suggested commit-to-task completions awaiting user review."""
+    """List AI-suggested commit-to-task completions awaiting review."""
+    member_subq = select(ProjectMember.project_id).where(
+        ProjectMember.user_id == current_user.id,
+        ProjectMember.role == "editor",
+    )
     stmt = (
         select(TaskCommitLink, ProjectTask, Project, CommitEvent)
         .join(ProjectTask, ProjectTask.id == TaskCommitLink.task_id)
         .join(Project, Project.id == ProjectTask.project_id)
         .join(CommitEvent, CommitEvent.id == TaskCommitLink.commit_event_id)
         .where(
-            Project.user_id == current_user.id,
+            or_(Project.user_id == current_user.id, Project.id.in_(member_subq)),
             TaskCommitLink.status == "pending_review",
         )
         .order_by(TaskCommitLink.created_at.desc())
@@ -233,12 +329,11 @@ async def review_commit_verification(
     stmt = (
         select(TaskCommitLink)
         .join(ProjectTask, ProjectTask.id == TaskCommitLink.task_id)
-        .join(Project, Project.id == ProjectTask.project_id)
         .options(
             selectinload(TaskCommitLink.task),
             selectinload(TaskCommitLink.commit_event),
         )
-        .where(TaskCommitLink.id == link_id, Project.user_id == current_user.id)
+        .where(TaskCommitLink.id == link_id)
     )
     link = (await db.execute(stmt)).scalar_one_or_none()
     if link is None:
@@ -246,6 +341,14 @@ async def review_commit_verification(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Verification link not found",
         )
+
+    await get_accessible_project(
+        link.task.project_id,
+        current_user.id,
+        db,
+        allowed_roles=("owner", "editor"),
+        load_details=False,
+    )
 
     now = datetime.now(UTC)
     link.reviewed_at = now

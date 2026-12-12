@@ -22,6 +22,8 @@ class TaskCreate(BaseModel):
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -33,6 +35,8 @@ class TaskUpdate(BaseModel):
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
 
@@ -47,8 +51,9 @@ class CommitEventSummary(BaseModel):
     branch: str | None = None
     html_url: str
     files_changed: list[str]
-    additions: int
-    deletions: int
+    additions: int | None = None
+    deletions: int | None = None
+    is_merge: bool = False
     committed_at: datetime
 
 
@@ -82,6 +87,10 @@ class TaskRead(BaseModel):
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
     completion_source: CompletionSource | None = None
+    milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
+    assignee_username: str | None = None
+    external_issue_number: int | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
     completed_at: datetime | None = None
