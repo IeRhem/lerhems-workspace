@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.common import (
     CommitLinkStatus,
@@ -114,6 +114,13 @@ class TaskRead(BaseModel):
 
 class TaskCommentCreate(BaseModel):
     body: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _strip_body(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class TaskCommentRead(BaseModel):

@@ -38,13 +38,28 @@ def upgrade() -> None:
 
     with op.batch_alter_table("users") as batch_op:
         batch_op.add_column(
-            sa.Column("overdue_reminders_enabled", sa.Boolean(), nullable=False, server_default=sa.true())
+            sa.Column(
+                "overdue_reminders_enabled",
+                sa.Boolean(),
+                nullable=False,
+                server_default=sa.true(),
+            )
         )
         batch_op.add_column(
-            sa.Column("weekly_digest_enabled", sa.Boolean(), nullable=False, server_default=sa.true())
+            sa.Column(
+                "weekly_digest_enabled",
+                sa.Boolean(),
+                nullable=False,
+                server_default=sa.true(),
+            )
         )
         batch_op.add_column(
-            sa.Column("onboarding_completed", sa.Boolean(), nullable=False, server_default=sa.false())
+            sa.Column(
+                "onboarding_completed",
+                sa.Boolean(),
+                nullable=False,
+                server_default=sa.false(),
+            )
         )
 
 

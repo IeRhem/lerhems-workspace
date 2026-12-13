@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import exists, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,6 +22,8 @@ from app.services.sync_service import (
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
+OVERDUE_BATCH_SIZE = 500
+
 
 @router.post("/notifications/generate-overdue")
 async def generate_overdue_notifications(
@@ -36,39 +39,63 @@ async def generate_overdue_notifications(
         )
 
     today = datetime.now(UTC).date()
-    stmt = (
-        select(ProjectTask, Project, User)
-        .join(Project, Project.id == ProjectTask.project_id)
-        .join(User, User.id == Project.user_id)
-        .where(
-            ProjectTask.status != "done",
-            ProjectTask.due_date.is_not(None),
-            ProjectTask.due_date < today,
-            User.overdue_reminders_enabled.is_(True),
-        )
-        .limit(500)
+    already_notified = exists().where(
+        Notification.user_id == User.id,
+        Notification.type == "task_overdue",
+        Notification.task_id == ProjectTask.id,
+        Notification.reminder_date == today,
     )
-    rows = list((await db.execute(stmt)).all())
+
     created = 0
-    for task, project, user in rows:
-        duplicate_stmt = select(Notification.id).where(
-            Notification.user_id == user.id,
-            Notification.type == "task_overdue",
-            Notification.message.contains(task.task_key),
-            Notification.created_at >= datetime.now(UTC).replace(hour=0, minute=0, second=0),
-        )
-        if (await db.execute(duplicate_stmt)).scalar_one_or_none() is not None:
-            continue
-        db.add(
-            Notification(
-                user_id=user.id,
-                type="task_overdue",
-                title=f"{task.task_key} is overdue",
-                message=f"{task.title} was due {task.due_date.isoformat()} in {project.name}.",
-                link=f"/projects/{project.id}",
+    last_task_id: uuid.UUID | None = None
+    while True:
+        stmt = (
+            select(ProjectTask, Project, User)
+            .join(Project, Project.id == ProjectTask.project_id)
+            .join(User, User.id == Project.user_id)
+            .where(
+                ProjectTask.status != "done",
+                ProjectTask.due_date.is_not(None),
+                ProjectTask.due_date < today,
+                User.overdue_reminders_enabled.is_(True),
+                ~already_notified,
             )
+            .order_by(ProjectTask.id.asc())
+            .limit(OVERDUE_BATCH_SIZE)
         )
-        created += 1
+        if last_task_id is not None:
+            stmt = stmt.where(ProjectTask.id > last_task_id)
+
+        rows = list((await db.execute(stmt)).all())
+        if not rows:
+            break
+
+        for task, project, user in rows:
+            try:
+                async with db.begin_nested():
+                    db.add(
+                        Notification(
+                            user_id=user.id,
+                            type="task_overdue",
+                            task_id=task.id,
+                            reminder_date=today,
+                            title=f"{task.task_key} is overdue",
+                            message=(
+                                f"{task.title} was due {task.due_date.isoformat()} "
+                                f"in {project.name}."
+                            ),
+                            link=f"/projects/{project.id}",
+                        )
+                    )
+                    await db.flush()
+                created += 1
+            except IntegrityError:
+                continue
+
+        last_task_id = rows[-1][0].id
+        if len(rows) < OVERDUE_BATCH_SIZE:
+            break
+
     await db.commit()
     return {"ok": True, "notifications_created": created}
 

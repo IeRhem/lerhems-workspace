@@ -1,6 +1,9 @@
+import base64
 import hashlib
 import hmac
+import json
 import logging
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -74,9 +77,93 @@ async def dispatch_qstash_job(path: str, payload: dict[str, Any]) -> bool:
         return False
 
 
+def _b64url_decode(segment: str) -> bytes:
+    padding = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + padding)
+
+
+def _verify_qstash_jwt(token: str, request: Request, body: bytes) -> bool:
+    """Verify an Upstash QStash JWT signature and claims (iss, exp, nbf, sub, body)."""
+    keys = [
+        key
+        for key in (
+            settings.qstash_current_signing_key.strip(),
+            settings.qstash_next_signing_key.strip(),
+        )
+        if key
+    ]
+    if not keys:
+        return False
+
+    parts = token.strip().split(".")
+    if len(parts) != 3:
+        return False
+    header_b64, payload_b64, sig_b64 = parts
+
+    try:
+        header = json.loads(_b64url_decode(header_b64))
+        payload = json.loads(_b64url_decode(payload_b64))
+        sig_bytes = _b64url_decode(sig_b64)
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return False
+
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        return False
+    if header.get("alg") != "HS256":
+        return False
+
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    if not any(
+        hmac.compare_digest(
+            hmac.new(key.encode("utf-8"), signing_input, hashlib.sha256).digest(),
+            sig_bytes,
+        )
+        for key in keys
+    ):
+        return False
+
+    if payload.get("iss") != "Upstash":
+        return False
+
+    now = time.time()
+    exp = payload.get("exp")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or now >= exp:
+        return False
+
+    if "nbf" in payload and payload["nbf"] is not None:
+        nbf = payload["nbf"]
+        if isinstance(nbf, bool) or not isinstance(nbf, (int, float)) or now < nbf:
+            return False
+
+    sub = payload.get("sub")
+    if not isinstance(sub, str) or not sub:
+        return False
+    allowed_subs = {str(request.url)}
+    callback_base = settings.qstash_callback_base_url.strip().rstrip("/")
+    if callback_base:
+        query_suffix = f"?{request.url.query}" if request.url.query else ""
+        allowed_subs.add(f"{callback_base}{request.url.path}{query_suffix}")
+    if sub not in allowed_subs:
+        return False
+
+    body_claim = payload.get("body")
+    if not isinstance(body_claim, str) or not body_claim:
+        return False
+    digest = hashlib.sha256(body).digest()
+    expected_b64url = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    expected_b64 = base64.b64encode(digest).decode("ascii").rstrip("=")
+    normalized_claim = body_claim.rstrip("=")
+    if not (
+        hmac.compare_digest(normalized_claim, expected_b64url)
+        or hmac.compare_digest(normalized_claim, expected_b64)
+    ):
+        return False
+
+    return True
+
+
 def verify_qstash_or_internal_signature(request: Request, body: bytes) -> bool:
     """Verify internal worker callback authenticity via worker secret or Upstash signature."""
-    _ = body
     expected_worker_secret = hmac.new(
         settings.secret_key.encode("utf-8"),
         b"workspace-worker",
@@ -86,12 +173,9 @@ def verify_qstash_or_internal_signature(request: Request, body: bytes) -> bool:
     if provided_secret and hmac.compare_digest(provided_secret, expected_worker_secret):
         return True
 
-    # If QStash signing keys are configured without forwarded worker secret, verify JWT presence
-    if (
-        (settings.qstash_current_signing_key or settings.qstash_next_signing_key)
-        and request.headers.get("Upstash-Signature")
-    ):
-        return True
+    upstash_sig = request.headers.get("Upstash-Signature", "")
+    if upstash_sig:
+        return _verify_qstash_jwt(upstash_sig, request, body)
 
     return False
 
@@ -624,6 +708,7 @@ async def process_issues_webhook_payload(
             elif action == "reopened" and existing_task.status == "done":
                 existing_task.status = "todo"
                 existing_task.completed_at = None
+                existing_task.completion_source = None
 
     await db.commit()
     return {

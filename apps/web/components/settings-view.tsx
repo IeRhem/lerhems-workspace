@@ -126,9 +126,14 @@ export function SettingsView() {
     checked: boolean
   ) {
     if (!isAuthenticated) return
-    await apiClient.PATCH("/api/v1/auth/me", {
+    const { error, response } = await apiClient.PATCH("/api/v1/auth/me", {
       body: { [field]: checked, clear_auto_approve: false },
     })
+    if (error || !response.ok) {
+      toast.error("Could not update reminder preference. Please retry.")
+      await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
+      return
+    }
     toast.success(checked ? "Reminder preference enabled." : "Reminder preference disabled.")
     await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
   }
@@ -166,13 +171,16 @@ export function SettingsView() {
   async function handleLogoutAllDevices() {
     setRevokingAll(true)
     try {
-      const { error } = await apiClient.POST("/api/v1/auth/logout-all")
-      if (error) {
+      const { error, response } = await apiClient.POST("/api/v1/auth/logout-all")
+      if (error || !response.ok) {
         toast.error("Could not sign out other devices.")
         return
       }
+      await queryClient.cancelQueries({ queryKey: ["notifications"] })
+      queryClient.removeQueries({ queryKey: ["notifications"] })
+      await queryClient.cancelQueries({ queryKey: ["dashboard"] })
+      queryClient.removeQueries({ queryKey: ["dashboard"] })
       await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
-      await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
       toast.success("Signed out on other devices.")
       router.push("/")
     } finally {
@@ -289,10 +297,13 @@ export function SettingsView() {
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-sm font-medium">Overdue task reminders</p>
+                    <p id="overdue-reminders-label" className="text-sm font-medium">
+                      Overdue task reminders
+                    </p>
                     <p className="text-muted-foreground text-xs">One daily in-app reminder per task.</p>
                   </div>
                   <Switch
+                    aria-labelledby="overdue-reminders-label"
                     checked={user.overdue_reminders_enabled}
                     onCheckedChange={(checked) =>
                       void updateReminderPreference("overdue_reminders_enabled", checked)
@@ -301,12 +312,15 @@ export function SettingsView() {
                 </div>
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-sm font-medium">Weekly digest</p>
+                    <p id="weekly-digest-label" className="text-sm font-medium">
+                      Weekly digest
+                    </p>
                     <p className="text-muted-foreground text-xs">
                       Summary of shipping, goals, and habits.
                     </p>
                   </div>
                   <Switch
+                    aria-labelledby="weekly-digest-label"
                     checked={user.weekly_digest_enabled}
                     onCheckedChange={(checked) =>
                       void updateReminderPreference("weekly_digest_enabled", checked)

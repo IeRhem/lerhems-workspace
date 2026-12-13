@@ -63,7 +63,9 @@ import { WorkspaceShell } from "@/components/workspace-shell"
 import { apiClient } from "@/lib/api"
 import { toLocalIsoDate } from "@/lib/dates"
 import {
+  formatLabelsInput,
   milestoneFormSchema,
+  parseLabelsInput,
   projectEditFormSchema,
   projectMemberFormSchema,
   projectTaskFormSchema,
@@ -241,7 +243,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         milestone_id: task.milestone_id ?? "none",
         assignee_id: task.assignee_id ?? "none",
         estimate_minutes: task.estimate_minutes ? String(task.estimate_minutes) : "",
-        labels: (task.labels ?? []).join(", "),
+        labels: formatLabelsInput(task.labels ?? []),
         blocked_by_ids: (task.blocked_by_ids ?? []).join(", "),
         parent_task_id: task.parent_task_id ?? "none",
       })
@@ -637,10 +639,9 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
           assignee_id: values.assignee_id === "none" ? null : values.assignee_id,
           estimate_minutes: values.estimate_minutes ? Number(values.estimate_minutes) : null,
-          labels: (values.labels ?? "")
-            .split(",")
-            .map((label) => label.trim())
-            .filter(Boolean),
+          labels: taskForm.formState.dirtyFields.labels
+            ? parseLabelsInput(values.labels)
+            : (editingTask.labels ?? []),
           blocked_by_ids: (values.blocked_by_ids ?? "")
             .split(",")
             .map((id) => id.trim())
@@ -671,10 +672,7 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
         assignee_id: values.assignee_id === "none" ? null : values.assignee_id,
         estimate_minutes: values.estimate_minutes ? Number(values.estimate_minutes) : null,
-        labels: (values.labels ?? "")
-          .split(",")
-          .map((label) => label.trim())
-          .filter(Boolean),
+        labels: parseLabelsInput(values.labels),
         blocked_by_ids: (values.blocked_by_ids ?? "")
           .split(",")
           .map((id) => id.trim())

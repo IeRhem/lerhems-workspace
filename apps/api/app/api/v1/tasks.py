@@ -2,13 +2,15 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.goal import Goal
+from app.models.notification import Notification
 from app.models.project import (
     CommitEvent,
     Project,
@@ -138,7 +140,7 @@ def _add_activity(
             task_id=task_id,
             actor_id=actor_id,
             action=action,
-            details=details,
+            details=jsonable_encoder(details),
         )
     )
 
@@ -154,8 +156,6 @@ async def _get_accessible_task_or_404(
         select(ProjectTask)
         .options(
             selectinload(ProjectTask.assignee),
-            selectinload(ProjectTask.comments),
-            selectinload(ProjectTask.activities),
             selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event),
         )
         .where(ProjectTask.id == task_id)
@@ -190,8 +190,6 @@ async def list_project_tasks(
         select(ProjectTask)
         .options(
             selectinload(ProjectTask.assignee),
-            selectinload(ProjectTask.comments),
-            selectinload(ProjectTask.activities),
             selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event),
         )
         .where(ProjectTask.project_id == project_id)
@@ -370,6 +368,7 @@ async def update_task(
             task.completion_source = "manual"
         elif task.status != "done" and prev_status == "done":
             task.completed_at = None
+            task.completion_source = None
         if task.status == "in_progress" and task.started_at is None:
             task.started_at = datetime.now(UTC)
 
@@ -393,9 +392,45 @@ async def delete_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a project task (owner or editor)."""
+    """Delete a project task (owner or editor) and clean up blocker references."""
     task = await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
-    await db.delete(task)
+    subtask_ids = list(
+        (
+            await db.execute(
+                select(ProjectTask.id).where(ProjectTask.parent_task_id == task.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    deleted_ids = [task.id, *subtask_ids]
+    deleted_id_strs = {str(deleted_id) for deleted_id in deleted_ids}
+
+    other_tasks_stmt = select(ProjectTask).where(
+        ProjectTask.project_id == task.project_id,
+        ProjectTask.id.notin_(deleted_ids),
+    )
+    for other_task in (await db.execute(other_tasks_stmt)).scalars().all():
+        current_blockers = list(other_task.blocked_by_ids or [])
+        if any(blocker_id in deleted_id_strs for blocker_id in current_blockers):
+            other_task.blocked_by_ids = [
+                blocker_id
+                for blocker_id in current_blockers
+                if blocker_id not in deleted_id_strs
+            ]
+
+    await db.execute(
+        update(Notification)
+        .where(Notification.task_id.in_(deleted_ids))
+        .values(task_id=None)
+    )
+    await db.execute(delete(TaskComment).where(TaskComment.task_id.in_(deleted_ids)))
+    await db.execute(delete(TaskActivity).where(TaskActivity.task_id.in_(deleted_ids)))
+    await db.execute(delete(TaskCommitLink).where(TaskCommitLink.task_id.in_(deleted_ids)))
+    if subtask_ids:
+        await db.execute(delete(ProjectTask).where(ProjectTask.id.in_(subtask_ids)))
+    db.expunge(task)
+    await db.execute(delete(ProjectTask).where(ProjectTask.id == task_id))
     await db.commit()
 
 
@@ -441,7 +476,13 @@ async def create_task_comment(
 ) -> TaskCommentRead:
     """Add a comment and append an activity event to a task."""
     await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
-    comment = TaskComment(task_id=task_id, author_id=current_user.id, body=payload.body.strip())
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Comment body cannot be empty",
+        )
+    comment = TaskComment(task_id=task_id, author_id=current_user.id, body=body)
     db.add(comment)
     _add_activity(
         db,

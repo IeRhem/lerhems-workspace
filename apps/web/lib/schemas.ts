@@ -3,6 +3,41 @@ import { z } from "zod"
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const HHMM_RE = /^\d{2}:\d{2}$/
 
+export function formatLabelsInput(labels: readonly string[]): string {
+  return labels.map((label) => label.replace(/\\/g, "\\\\").replace(/,/g, "\\,")).join(", ")
+}
+
+export function parseLabelsInput(raw?: string): string[] {
+  const input = raw ?? ""
+  const result: string[] = []
+  let current = ""
+  let escaped = false
+
+  for (const ch of input) {
+    if (escaped) {
+      current += ch
+      escaped = false
+      continue
+    }
+    if (ch === "\\") {
+      escaped = true
+      continue
+    }
+    if (ch === ",") {
+      const trimmed = current.trim()
+      if (trimmed) result.push(trimmed)
+      current = ""
+      continue
+    }
+    current += ch
+  }
+
+  if (escaped) current += "\\"
+  const trimmed = current.trim()
+  if (trimmed) result.push(trimmed)
+  return result
+}
+
 export const goalFormSchema = z
   .object({
     title: z
@@ -117,7 +152,13 @@ export const projectTaskFormSchema = z
       .string()
       .refine((val) => val === "" || (/^\d+$/.test(val) && Number(val) >= 1), "Enter minutes")
       .optional(),
-    labels: z.string().max(240, "Labels must be 240 characters or less").optional(),
+    labels: z
+      .string()
+      .optional()
+      .refine((val) => {
+        const labels = parseLabelsInput(val)
+        return labels.length <= 20 && labels.every((label) => label.length <= 40)
+      }, "Use up to 20 labels of 40 characters or less each"),
     blocked_by_ids: z.string().optional(),
     parent_task_id: z.string().optional(),
   })

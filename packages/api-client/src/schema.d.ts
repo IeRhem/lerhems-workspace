@@ -552,7 +552,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Task
-         * @description Delete a project task (owner or editor).
+         * @description Delete a project task (owner or editor) and clean up blocker references.
          */
         delete: operations["delete_task_api_v1_tasks__task_id__delete"];
         options?: never;

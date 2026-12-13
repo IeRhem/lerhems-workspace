@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest"
 import {
   commandQuickCaptureSchema,
   deleteAccountSchema,
+  formatLabelsInput,
   goalFormSchema,
   habitFormSchema,
   milestoneFormSchema,
+  parseLabelsInput,
   projectEditFormSchema,
   projectFormSchema,
   projectMemberFormSchema,
@@ -148,5 +150,50 @@ describe("Workspace Zod form schemas", () => {
     expect(
       projectMemberFormSchema.safeParse({ username: "octocat", role: "editor" }).success
     ).toBe(true)
+  })
+
+  it("round-trips labels with commas and validates parsed label counts and lengths", () => {
+    const original = ["a,b", "bug", "team\\core", "release\\,v1"]
+    const serialized = formatLabelsInput(original)
+    expect(parseLabelsInput(serialized)).toEqual(original)
+
+    const baseTask = {
+      title: "Label validation",
+      description: "",
+      priority: "medium" as const,
+      due_date: "",
+      scheduled_start_time: "",
+      scheduled_end_time: "",
+      linked_goal_id: "none",
+      milestone_id: "none",
+      assignee_id: "none",
+    }
+
+    // 20 labels of 15 chars each (> 240 joined chars) must pass
+    const twentyLabels = Array.from({ length: 20 }, (_, i) => `label-item-${String(i).padStart(4, "0")}`)
+    expect(formatLabelsInput(twentyLabels).length).toBeGreaterThan(240)
+    expect(
+      projectTaskFormSchema.safeParse({
+        ...baseTask,
+        labels: formatLabelsInput(twentyLabels),
+      }).success
+    ).toBe(true)
+
+    // 21 labels must fail
+    const twentyOneLabels = [...twentyLabels, "extra"]
+    expect(
+      projectTaskFormSchema.safeParse({
+        ...baseTask,
+        labels: formatLabelsInput(twentyOneLabels),
+      }).success
+    ).toBe(false)
+
+    // A single 41-char label must fail
+    expect(
+      projectTaskFormSchema.safeParse({
+        ...baseTask,
+        labels: "x".repeat(41),
+      }).success
+    ).toBe(false)
   })
 })
