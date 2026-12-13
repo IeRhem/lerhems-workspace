@@ -7,8 +7,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui/components/avatar"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@workspace/ui/components/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/components/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
+import { toast } from "sonner"
 
 import { CommandPalette } from "@/components/command-palette"
 import { FocusScheduleBar } from "@/components/focus-schedule-bar"
@@ -73,6 +81,50 @@ export function WorkspaceShell({
     },
   })
 
+  const notificationsQuery = useQuery({
+    queryKey: ["notifications"],
+    enabled: isAuthenticated,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/notifications", {})
+      if (error) throw error
+      return data ?? []
+    },
+  })
+
+  const seenNotificationIds = React.useRef<Set<string> | null>(null)
+
+  React.useEffect(() => {
+    if (!notificationsQuery.data) return
+    const nextIds = new Set(notificationsQuery.data.map((notification) => notification.id))
+    if (seenNotificationIds.current === null) {
+      seenNotificationIds.current = nextIds
+      return
+    }
+
+    for (const notification of notificationsQuery.data) {
+      if (
+        !notification.read_at &&
+        !seenNotificationIds.current.has(notification.id)
+      ) {
+        if (notification.link) {
+          toast(notification.title, {
+            description: notification.message,
+            action: {
+              label: "View",
+              onClick: () => {
+                window.location.assign(notification.link as string)
+              },
+            },
+          })
+        } else {
+          toast(notification.title, { description: notification.message })
+        }
+      }
+    }
+    seenNotificationIds.current = nextIds
+  }, [notificationsQuery.data])
+
   async function handleLogout() {
     await apiClient.POST("/api/v1/auth/logout")
     await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
@@ -82,6 +134,18 @@ export function WorkspaceShell({
   const isApiOnline = healthQuery.data?.status === "ok"
   const auth = authQuery.data
   const pendingCount = dashboardQuery.data?.kpis.pending_verifications ?? 0
+  const notifications = notificationsQuery.data ?? []
+  const unreadCount = notifications.filter((notification) => !notification.read_at).length
+
+  async function markNotificationsRead() {
+    const { error } = await apiClient.POST("/api/v1/notifications/read-all", {})
+    if (error) {
+      toast.error("Could not mark notifications as read.")
+      return
+    }
+    await queryClient.invalidateQueries({ queryKey: ["notifications"] })
+    toast.success("Notifications marked as read.")
+  }
 
   return (
     <div className="bg-background text-foreground flex min-h-svh flex-col">
@@ -133,31 +197,66 @@ export function WorkspaceShell({
               ⌘K
             </Button>
 
-            <Tooltip>
-              <TooltipTrigger
+            <Popover>
+              <PopoverTrigger
                 render={
-                  <Link
-                    href="/"
-                    aria-label={
-                      pendingCount > 0
-                        ? `${pendingCount} commit verification(s) waiting`
-                        : "Notifications"
-                    }
+                  <button
+                    type="button"
+                    aria-label={`${unreadCount + pendingCount} notification(s)`}
                     className="border-border bg-card hover:bg-muted relative flex size-9 items-center justify-center rounded-full border transition-colors"
                   />
                 }
               >
                 <BellIcon className="size-4" />
-                {pendingCount > 0 && (
+                {(unreadCount + pendingCount) > 0 && (
                   <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#ff9c38]" />
                 )}
-              </TooltipTrigger>
-              <TooltipContent>
-                {pendingCount > 0
-                  ? `${pendingCount} pending commit verification(s)`
-                  : "No pending verifications"}
-              </TooltipContent>
-            </Tooltip>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80">
+                <PopoverHeader className="flex-row items-center justify-between">
+                  <PopoverTitle>Notifications</PopoverTitle>
+                  {notifications.length > 0 && (
+                    <Button size="lg" variant="ghost" onClick={markNotificationsRead}>
+                      Mark read
+                    </Button>
+                  )}
+                </PopoverHeader>
+                {pendingCount > 0 && (
+                  <Link
+                    href="/"
+                    className="border-border bg-muted/40 hover:bg-muted rounded-lg border px-3 py-2"
+                  >
+                    <p className="font-medium">{pendingCount} commit verification(s)</p>
+                    <p className="text-muted-foreground mt-0.5">
+                      Match suggestions need your review.
+                    </p>
+                  </Link>
+                )}
+                {notifications.slice(0, 8).map((notification) => (
+                  <div
+                    key={notification.id}
+                    className={cn(
+                      "rounded-lg px-3 py-2",
+                      notification.read_at ? "text-muted-foreground" : "bg-muted/40"
+                    )}
+                  >
+                    {notification.link ? (
+                      <Link href={notification.link} className="font-medium hover:underline">
+                        {notification.title}
+                      </Link>
+                    ) : (
+                      <p className="font-medium">{notification.title}</p>
+                    )}
+                    <p className="text-muted-foreground mt-0.5">{notification.message}</p>
+                  </div>
+                ))}
+                {pendingCount === 0 && notifications.length === 0 && (
+                  <p className="text-muted-foreground px-3 py-4 text-center">
+                    You&apos;re all caught up.
+                  </p>
+                )}
+              </PopoverContent>
+            </Popover>
 
             {auth?.authenticated && auth.user ? (
               <div className="flex items-center gap-2">

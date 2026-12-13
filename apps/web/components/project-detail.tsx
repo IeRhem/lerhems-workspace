@@ -116,6 +116,10 @@ const DEFAULT_TASK_FORM_VALUES: ProjectTaskFormValues = {
   linked_goal_id: "none",
   milestone_id: "none",
   assignee_id: "none",
+  estimate_minutes: "",
+  labels: "",
+  blocked_by_ids: "",
+  parent_task_id: "none",
 }
 
 const MEMBER_ROLE_LABELS: Record<"editor" | "viewer", string> = {
@@ -236,6 +240,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         linked_goal_id: task.linked_goal_id ?? "none",
         milestone_id: task.milestone_id ?? "none",
         assignee_id: task.assignee_id ?? "none",
+        estimate_minutes: task.estimate_minutes ? String(task.estimate_minutes) : "",
+        labels: (task.labels ?? []).join(", "),
+        blocked_by_ids: (task.blocked_by_ids ?? []).join(", "),
+        parent_task_id: task.parent_task_id ?? "none",
       })
       setTaskDialogOpen(true)
     },
@@ -628,6 +636,16 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
           milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
           assignee_id: values.assignee_id === "none" ? null : values.assignee_id,
+          estimate_minutes: values.estimate_minutes ? Number(values.estimate_minutes) : null,
+          labels: (values.labels ?? "")
+            .split(",")
+            .map((label) => label.trim())
+            .filter(Boolean),
+          blocked_by_ids: (values.blocked_by_ids ?? "")
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+          parent_task_id: values.parent_task_id === "none" ? null : values.parent_task_id,
         },
       })
       if (error || !response.ok) {
@@ -652,6 +670,16 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
         linked_goal_id: values.linked_goal_id === "none" ? null : values.linked_goal_id,
         milestone_id: values.milestone_id === "none" ? null : values.milestone_id,
         assignee_id: values.assignee_id === "none" ? null : values.assignee_id,
+        estimate_minutes: values.estimate_minutes ? Number(values.estimate_minutes) : null,
+        labels: (values.labels ?? "")
+          .split(",")
+          .map((label) => label.trim())
+          .filter(Boolean),
+        blocked_by_ids: (values.blocked_by_ids ?? "")
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean),
+        parent_task_id: values.parent_task_id === "none" ? null : values.parent_task_id,
       },
     })
     if (error || !response.ok) {
@@ -2005,6 +2033,69 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
                       )}
                     />
                   </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Controller
+                      control={taskForm.control}
+                      name="estimate_minutes"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-estimate">
+                            Estimate (minutes)
+                          </FieldLabel>
+                          <Input
+                            {...field}
+                            id="project-task-estimate"
+                            type="number"
+                            min={1}
+                            placeholder="60"
+                            aria-invalid={fieldState.invalid}
+                            className="h-9 rounded-xl"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      control={taskForm.control}
+                      name="labels"
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel htmlFor="project-task-labels">
+                            Labels (comma separated)
+                          </FieldLabel>
+                          <Input
+                            {...field}
+                            id="project-task-labels"
+                            placeholder="frontend, bug"
+                            aria-invalid={fieldState.invalid}
+                            className="h-9 rounded-xl"
+                          />
+                          <FieldError errors={[fieldState.error]} />
+                        </Field>
+                      )}
+                    />
+                  </div>
+
+                  <Controller
+                    control={taskForm.control}
+                    name="blocked_by_ids"
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="project-task-blockers">
+                          Blocked by task IDs (comma separated)
+                        </FieldLabel>
+                        <Input
+                          {...field}
+                          id="project-task-blockers"
+                          placeholder="uuid, uuid"
+                          aria-invalid={fieldState.invalid}
+                          className="h-9 rounded-xl"
+                        />
+                        <FieldError errors={[fieldState.error]} />
+                      </Field>
+                    )}
+                  />
 
                   {milestones.length > 0 && (
                     <Controller

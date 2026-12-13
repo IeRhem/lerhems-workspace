@@ -74,9 +74,53 @@ async def get_dashboard(
             )
         )
         commits_matched = int((await db.execute(commits_matched_stmt)).scalar_one() or 0)
+
+        stalled_tasks = int(
+            (
+                await db.execute(
+                    select(func.count(ProjectTask.id)).where(
+                        ProjectTask.project_id.in_(accessible_project_ids),
+                        ProjectTask.status != "done",
+                        ProjectTask.created_at < now - timedelta(days=14),
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+
+        cycle_tasks = list(
+            (
+                await db.execute(
+                    select(ProjectTask.started_at, ProjectTask.completed_at).where(
+                        ProjectTask.project_id.in_(accessible_project_ids),
+                        ProjectTask.started_at.is_not(None),
+                        ProjectTask.completed_at.is_not(None),
+                        ProjectTask.completed_at >= week_start,
+                    )
+                )
+            ).all()
+        )
+        cycle_hours = sorted(
+            [
+                (completed_at - started_at).total_seconds() / 3600
+                for started_at, completed_at in cycle_tasks
+                if started_at is not None and completed_at is not None
+            ]
+        )
+        if cycle_hours:
+            middle = len(cycle_hours) // 2
+            median_cycle_time = (
+                cycle_hours[middle]
+                if len(cycle_hours) % 2
+                else round((cycle_hours[middle - 1] + cycle_hours[middle]) / 2, 2)
+            )
+        else:
+            median_cycle_time = None
     else:
         done_project_tasks = 0
         commits_matched = 0
+        stalled_tasks = 0
+        median_cycle_time = None
 
     done_daily_goals_stmt = select(func.count(Goal.id)).where(
         Goal.user_id == current_user.id,
@@ -152,6 +196,9 @@ async def get_dashboard(
             tasks_completed_this_week=done_project_tasks + done_daily_goals,
             commits_matched=commits_matched,
             pending_verifications=len(pending_verifications),
+            stalled_tasks=stalled_tasks,
+            median_cycle_time_hours=median_cycle_time,
+            throughput_7d=done_project_tasks,
         ),
         projects=serialized_projects,
         today_tasks=today_tasks,

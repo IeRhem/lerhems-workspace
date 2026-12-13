@@ -34,6 +34,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select"
+import { Switch } from "@workspace/ui/components/switch"
+import { toast } from "sonner"
 
 import {
   ArrowUpRightIcon,
@@ -59,8 +61,6 @@ export function SettingsView() {
   const { theme, setTheme } = useTheme()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const [savedBanner, setSavedBanner] = React.useState<string | null>(null)
-  const [errorBanner, setErrorBanner] = React.useState<string | null>(null)
   const [copiedWebhook, setCopiedWebhook] = React.useState(false)
   const [exporting, setExporting] = React.useState(false)
   const [revokingAll, setRevokingAll] = React.useState(false)
@@ -98,7 +98,7 @@ export function SettingsView() {
     await apiClient.PATCH("/api/v1/auth/me", {
       body: { theme: nextTheme, clear_auto_approve: false },
     })
-    setSavedBanner(`Theme updated to ${nextTheme}.`)
+    toast.success(`Theme updated to ${nextTheme}.`)
     await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
   }
 
@@ -108,32 +108,44 @@ export function SettingsView() {
       await apiClient.PATCH("/api/v1/auth/me", {
         body: { clear_auto_approve: true },
       })
-      setSavedBanner("Gemini commit suggestions set to manual review.")
+      toast.success("Gemini commit suggestions set to manual review.")
     } else {
       const threshold = Number(value)
       await apiClient.PATCH("/api/v1/auth/me", {
         body: { ai_auto_approve_threshold: threshold, clear_auto_approve: false },
       })
-      setSavedBanner(
+      toast.success(
         `Gemini suggestions at >= ${Math.round(threshold * 100)}% confidence will auto-complete.`
       )
     }
     await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
   }
 
+  async function updateReminderPreference(
+    field: "overdue_reminders_enabled" | "weekly_digest_enabled",
+    checked: boolean
+  ) {
+    if (!isAuthenticated) return
+    await apiClient.PATCH("/api/v1/auth/me", {
+      body: { [field]: checked, clear_auto_approve: false },
+    })
+    toast.success(checked ? "Reminder preference enabled." : "Reminder preference disabled.")
+    await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
+  }
+
   async function copyWebhookUrl(url: string) {
     await navigator.clipboard.writeText(url)
     setCopiedWebhook(true)
+    toast.success("Webhook URL copied.")
     window.setTimeout(() => setCopiedWebhook(false), 1800)
   }
 
   async function handleExportData() {
     setExporting(true)
-    setErrorBanner(null)
     try {
       const { data, error } = await apiClient.GET("/api/v1/auth/export")
       if (error || !data) {
-        setErrorBanner("Could not export your Workspace data. Please retry.")
+        toast.error("Could not export your Workspace data. Please retry.")
         return
       }
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
@@ -145,7 +157,7 @@ export function SettingsView() {
       anchor.click()
       anchor.remove()
       URL.revokeObjectURL(url)
-      setSavedBanner("Workspace data exported as JSON.")
+      toast.success("Workspace data exported as JSON.")
     } finally {
       setExporting(false)
     }
@@ -153,15 +165,15 @@ export function SettingsView() {
 
   async function handleLogoutAllDevices() {
     setRevokingAll(true)
-    setErrorBanner(null)
     try {
       const { error } = await apiClient.POST("/api/v1/auth/logout-all")
       if (error) {
-        setErrorBanner("Could not sign out other devices.")
+        toast.error("Could not sign out other devices.")
         return
       }
       await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] })
+      toast.success("Signed out on other devices.")
       router.push("/")
     } finally {
       setRevokingAll(false)
@@ -179,10 +191,12 @@ export function SettingsView() {
     const { error } = await apiClient.DELETE("/api/v1/auth/me")
     if (error) {
       deleteForm.setError("root", { message: "Could not delete account. Please retry." })
+      toast.error("Could not delete account. Please retry.")
       return
     }
     setDeleteDialogOpen(false)
     await queryClient.clear()
+    toast.success("Account deleted.")
     router.push("/")
   }
 
@@ -201,18 +215,6 @@ export function SettingsView() {
             data controls.
           </p>
         </div>
-
-        {savedBanner && (
-          <Card className="bg-primary/10 text-primary rounded-xl px-4 py-2.5 ring-primary/30">
-            <p className="text-xs font-medium">{savedBanner}</p>
-          </Card>
-        )}
-
-        {errorBanner && (
-          <Card className="border-destructive/30 bg-destructive/10 text-destructive rounded-xl px-4 py-2.5">
-            <p className="text-xs font-medium">{errorBanner}</p>
-          </Card>
-        )}
 
         <div className="grid gap-4 md:grid-cols-2">
           <Card className="rounded-2xl py-5 [--card-spacing:--spacing(5)]">
@@ -276,6 +278,44 @@ export function SettingsView() {
               )}
             </CardContent>
           </Card>
+          {isAuthenticated && user && (
+            <Card className="rounded-2xl py-5 [--card-spacing:--spacing(5)]">
+              <CardHeader>
+                <CardTitle>Notifications &amp; Digests</CardTitle>
+                <CardDescription>
+                  Control overdue task reminders and weekly progress summaries.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium">Overdue task reminders</p>
+                    <p className="text-muted-foreground text-xs">One daily in-app reminder per task.</p>
+                  </div>
+                  <Switch
+                    checked={user.overdue_reminders_enabled}
+                    onCheckedChange={(checked) =>
+                      void updateReminderPreference("overdue_reminders_enabled", checked)
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium">Weekly digest</p>
+                    <p className="text-muted-foreground text-xs">
+                      Summary of shipping, goals, and habits.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={user.weekly_digest_enabled}
+                    onCheckedChange={(checked) =>
+                      void updateReminderPreference("weekly_digest_enabled", checked)
+                    }
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <Card className="rounded-2xl py-5 [--card-spacing:--spacing(5)]">

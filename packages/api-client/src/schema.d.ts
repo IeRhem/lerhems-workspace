@@ -564,6 +564,50 @@ export interface paths {
         patch: operations["update_task_api_v1_tasks__task_id__patch"];
         trace?: never;
     };
+    "/api/v1/tasks/{task_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Task Comments
+         * @description List comments and discussion for an accessible task.
+         */
+        get: operations["list_task_comments_api_v1_tasks__task_id__comments_get"];
+        put?: never;
+        /**
+         * Create Task Comment
+         * @description Add a comment and append an activity event to a task.
+         */
+        post: operations["create_task_comment_api_v1_tasks__task_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Task Activities
+         * @description Return the append-only activity history for a task.
+         */
+        get: operations["list_task_activities_api_v1_tasks__task_id__activities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks/pending-verifications": {
         parameters: {
             query?: never;
@@ -900,6 +944,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/internal/notifications/generate-overdue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Overdue Notifications
+         * @description Create one in-app overdue reminder per task for users with reminders enabled.
+         */
+        post: operations["generate_overdue_notifications_api_v1_internal_notifications_generate_overdue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/internal/sync-jobs/{job_id}/run": {
         parameters: {
             query?: never;
@@ -934,6 +998,57 @@ export interface paths {
          * @description Process a queued GitHub webhook payload delivered by QStash.
          */
         post: operations["process_queued_webhook_api_v1_internal_webhooks_github_process_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Notifications */
+        get: operations["list_notifications_api_v1_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark All Notifications Read */
+        post: operations["mark_all_notifications_read_api_v1_notifications_read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Notification Read */
+        post: operations["mark_notification_read_api_v1_notifications__notification_id__read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1075,6 +1190,18 @@ export interface components {
             commits_matched: number;
             /** Pending Verifications */
             pending_verifications: number;
+            /**
+             * Stalled Tasks
+             * @default 0
+             */
+            stalled_tasks: number;
+            /** Median Cycle Time Hours */
+            median_cycle_time_hours?: number | null;
+            /**
+             * Throughput 7D
+             * @default 0
+             */
+            throughput_7d: number;
         };
         /** DashboardResponse */
         DashboardResponse: {
@@ -1464,6 +1591,29 @@ export interface components {
              * @default memory
              */
             rate_limit_backend: string;
+        };
+        /** NotificationRead */
+        NotificationRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Type */
+            type: string;
+            /** Title */
+            title: string;
+            /** Message */
+            message: string;
+            /** Link */
+            link?: string | null;
+            /** Read At */
+            read_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** PendingVerificationRead */
         PendingVerificationRead: {
@@ -2094,6 +2244,68 @@ export interface components {
              */
             created_at: string;
         };
+        /** TaskActivityRead */
+        TaskActivityRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Actor Id */
+            actor_id?: string | null;
+            /** Actor Username */
+            actor_username?: string | null;
+            /** Action */
+            action: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** TaskCommentCreate */
+        TaskCommentCreate: {
+            /** Body */
+            body: string;
+        };
+        /** TaskCommentRead */
+        TaskCommentRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /**
+             * Author Id
+             * Format: uuid
+             */
+            author_id: string;
+            /** Author Username */
+            author_username?: string | null;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
         /** TaskCommitLinkRead */
         TaskCommitLinkRead: {
             /**
@@ -2164,6 +2376,14 @@ export interface components {
             milestone_id?: string | null;
             /** Assignee Id */
             assignee_id?: string | null;
+            /** Parent Task Id */
+            parent_task_id?: string | null;
+            /** Estimate Minutes */
+            estimate_minutes?: number | null;
+            /** Labels */
+            labels?: string[];
+            /** Blocked By Ids */
+            blocked_by_ids?: string[];
         };
         /** TaskRead */
         TaskRead: {
@@ -2209,6 +2429,22 @@ export interface components {
             assignee_id?: string | null;
             /** Assignee Username */
             assignee_username?: string | null;
+            /** Parent Task Id */
+            parent_task_id?: string | null;
+            /** Estimate Minutes */
+            estimate_minutes?: number | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Labels
+             * @default []
+             */
+            labels: string[];
+            /**
+             * Blocked By Ids
+             * @default []
+             */
+            blocked_by_ids: string[];
             /** External Issue Number */
             external_issue_number?: number | null;
             /** Canvas X */
@@ -2250,6 +2486,16 @@ export interface components {
             milestone_id?: string | null;
             /** Assignee Id */
             assignee_id?: string | null;
+            /** Parent Task Id */
+            parent_task_id?: string | null;
+            /** Estimate Minutes */
+            estimate_minutes?: number | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Labels */
+            labels?: string[] | null;
+            /** Blocked By Ids */
+            blocked_by_ids?: string[] | null;
             /** Canvas X */
             canvas_x?: number | null;
             /** Canvas Y */
@@ -2302,6 +2548,12 @@ export interface components {
              * @default false
              */
             clear_auto_approve: boolean;
+            /** Overdue Reminders Enabled */
+            overdue_reminders_enabled?: boolean | null;
+            /** Weekly Digest Enabled */
+            weekly_digest_enabled?: boolean | null;
+            /** Onboarding Completed */
+            onboarding_completed?: boolean | null;
         };
         /** UserRead */
         UserRead: {
@@ -2322,6 +2574,21 @@ export interface components {
             theme: string;
             /** Ai Auto Approve Threshold */
             ai_auto_approve_threshold?: number | null;
+            /**
+             * Overdue Reminders Enabled
+             * @default true
+             */
+            overdue_reminders_enabled: boolean;
+            /**
+             * Weekly Digest Enabled
+             * @default true
+             */
+            weekly_digest_enabled: boolean;
+            /**
+             * Onboarding Completed
+             * @default false
+             */
+            onboarding_completed: boolean;
             /**
              * Created At
              * Format: date-time
@@ -3477,6 +3744,103 @@ export interface operations {
             };
         };
     };
+    list_task_comments_api_v1_tasks__task_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_task_comment_api_v1_tasks__task_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCommentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCommentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_task_activities_api_v1_tasks__task_id__activities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskActivityRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_pending_verifications_api_v1_tasks_pending_verifications_get: {
         parameters: {
             query?: never;
@@ -4062,6 +4426,28 @@ export interface operations {
             };
         };
     };
+    generate_overdue_notifications_api_v1_internal_notifications_generate_overdue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     run_sync_job_worker_api_v1_internal_sync_jobs__job_id__run_post: {
         parameters: {
             query?: never;
@@ -4113,6 +4499,87 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_notifications_api_v1_notifications_get: {
+        parameters: {
+            query?: {
+                unread_only?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_all_notifications_read_api_v1_notifications_read_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mark_notification_read_api_v1_notifications__notification_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

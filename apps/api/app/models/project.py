@@ -122,6 +122,17 @@ class ProjectTask(Base):
     assignee_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    parent_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("project_tasks.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    estimate_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    labels: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=list, nullable=False
+    )
+    blocked_by_ids: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=list, nullable=False
+    )
     external_issue_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_repo_full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_commit_sha: Mapped[str | None] = mapped_column(String(40), index=True, nullable=True)
@@ -135,9 +146,67 @@ class ProjectTask(Base):
     project: Mapped[Project] = relationship(back_populates="tasks")
     milestone: Mapped["ProjectMilestone | None"] = relationship(back_populates="tasks")
     assignee: Mapped["User | None"] = relationship(foreign_keys=[assignee_id])  # type: ignore[name-defined]
+    parent_task: Mapped["ProjectTask | None"] = relationship(
+        remote_side="ProjectTask.id", back_populates="subtasks"
+    )
+    subtasks: Mapped[list["ProjectTask"]] = relationship(
+        back_populates="parent_task", cascade="all, delete-orphan"
+    )
+    comments: Mapped[list["TaskComment"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan"
+    )
+    activities: Mapped[list["TaskActivity"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan"
+    )
     commit_links: Mapped[list["TaskCommitLink"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )
+
+
+class TaskComment(Base):
+    """Threaded comment or status note attached to a project task."""
+
+    __tablename__ = "task_comments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("project_tasks.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    author_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    task: Mapped[ProjectTask] = relationship(back_populates="comments")
+    author: Mapped["User"] = relationship()  # type: ignore[name-defined]
+
+
+class TaskActivity(Base):
+    """Append-only audit trail for task mutations and workflow events."""
+
+    __tablename__ = "task_activities"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("project_tasks.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    details: Mapped[dict[str, object]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), default=dict, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    task: Mapped[ProjectTask] = relationship(back_populates="activities")
+    actor: Mapped["User | None"] = relationship()  # type: ignore[name-defined]
 
 
 class CommitEvent(Base):

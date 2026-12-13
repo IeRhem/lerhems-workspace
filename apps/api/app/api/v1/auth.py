@@ -221,6 +221,12 @@ async def update_my_preferences(
         current_user.ai_auto_approve_threshold = None
     elif payload.ai_auto_approve_threshold is not None:
         current_user.ai_auto_approve_threshold = payload.ai_auto_approve_threshold
+    if payload.overdue_reminders_enabled is not None:
+        current_user.overdue_reminders_enabled = payload.overdue_reminders_enabled
+    if payload.weekly_digest_enabled is not None:
+        current_user.weekly_digest_enabled = payload.weekly_digest_enabled
+    if payload.onboarding_completed is not None:
+        current_user.onboarding_completed = payload.onboarding_completed
     await db.commit()
     await db.refresh(current_user)
     return UserRead.model_validate(current_user)
@@ -271,6 +277,9 @@ async def export_my_data(
             "email": current_user.email,
             "theme": current_user.theme,
             "ai_auto_approve_threshold": current_user.ai_auto_approve_threshold,
+            "overdue_reminders_enabled": current_user.overdue_reminders_enabled,
+            "weekly_digest_enabled": current_user.weekly_digest_enabled,
+            "onboarding_completed": current_user.onboarding_completed,
             "created_at": current_user.created_at.isoformat(),
         },
         "projects": [

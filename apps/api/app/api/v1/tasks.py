@@ -15,11 +15,16 @@ from app.models.project import (
     ProjectMember,
     ProjectMilestone,
     ProjectTask,
+    TaskActivity,
+    TaskComment,
     TaskCommitLink,
 )
 from app.models.user import User
 from app.schemas.task import (
     PendingVerificationRead,
+    TaskActivityRead,
+    TaskCommentCreate,
+    TaskCommentRead,
     TaskCommitLinkRead,
     TaskCreate,
     TaskRead,
@@ -49,6 +54,11 @@ def _serialize_task(task: ProjectTask) -> TaskRead:
         milestone_id=task.milestone_id,
         assignee_id=task.assignee_id,
         assignee_username=task.assignee.username if task.assignee else None,
+        parent_task_id=task.parent_task_id,
+        estimate_minutes=task.estimate_minutes,
+        started_at=task.started_at,
+        labels=list(task.labels or []),
+        blocked_by_ids=[uuid.UUID(value) for value in (task.blocked_by_ids or [])],
         external_issue_number=task.external_issue_number,
         canvas_x=task.canvas_x,
         canvas_y=task.canvas_y,
@@ -76,6 +86,63 @@ async def _validate_assignee_on_project(
         )
 
 
+async def _validate_task_dependencies(
+    task_id: uuid.UUID,
+    project_id: uuid.UUID,
+    parent_task_id: uuid.UUID | None,
+    blocked_by_ids: list[uuid.UUID],
+    db: AsyncSession,
+) -> None:
+    if parent_task_id == task_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A task cannot be its own subtask",
+        )
+    if task_id in blocked_by_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A task cannot block itself",
+        )
+
+    if parent_task_id is not None:
+        parent = await db.get(ProjectTask, parent_task_id)
+        if parent is None or parent.project_id != project_id or parent.parent_task_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Parent must be an existing top-level task in this project",
+            )
+
+    if blocked_by_ids:
+        stmt = select(ProjectTask.id).where(
+            ProjectTask.project_id == project_id,
+            ProjectTask.id.in_(blocked_by_ids),
+        )
+        valid_ids = set((await db.execute(stmt)).scalars().all())
+        if valid_ids != set(blocked_by_ids):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="All blockers must be tasks in this project",
+            )
+
+
+def _add_activity(
+    db: AsyncSession,
+    *,
+    task_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
+    action: str,
+    details: dict[str, object],
+) -> None:
+    db.add(
+        TaskActivity(
+            task_id=task_id,
+            actor_id=actor_id,
+            action=action,
+            details=details,
+        )
+    )
+
+
 async def _get_accessible_task_or_404(
     task_id: uuid.UUID,
     user_id: uuid.UUID,
@@ -87,6 +154,8 @@ async def _get_accessible_task_or_404(
         select(ProjectTask)
         .options(
             selectinload(ProjectTask.assignee),
+            selectinload(ProjectTask.comments),
+            selectinload(ProjectTask.activities),
             selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event),
         )
         .where(ProjectTask.id == task_id)
@@ -121,6 +190,8 @@ async def list_project_tasks(
         select(ProjectTask)
         .options(
             selectinload(ProjectTask.assignee),
+            selectinload(ProjectTask.comments),
+            selectinload(ProjectTask.activities),
             selectinload(ProjectTask.commit_links).selectinload(TaskCommitLink.commit_event),
         )
         .where(ProjectTask.project_id == project_id)
@@ -182,6 +253,14 @@ async def create_project_task(
     if payload.assignee_id is not None:
         await _validate_assignee_on_project(payload.assignee_id, project, db)
 
+    await _validate_task_dependencies(
+        uuid.UUID(int=0),
+        project.id,
+        payload.parent_task_id,
+        payload.blocked_by_ids,
+        db,
+    )
+
     completed_at = datetime.now(UTC) if payload.status == "done" else None
     completion_source = "manual" if payload.status == "done" else None
 
@@ -201,9 +280,21 @@ async def create_project_task(
             linked_goal_id=payload.linked_goal_id,
             milestone_id=payload.milestone_id,
             assignee_id=payload.assignee_id,
+            parent_task_id=payload.parent_task_id,
+            estimate_minutes=payload.estimate_minutes,
+            labels=[label.strip()[:40] for label in payload.labels if label.strip()][:20],
+            blocked_by_ids=[str(value) for value in payload.blocked_by_ids],
+            started_at=datetime.now(UTC) if payload.status == "in_progress" else None,
             completion_source=completion_source,
             completed_at=completed_at,
         ),
+    )
+    _add_activity(
+        db,
+        task_id=task.id,
+        actor_id=current_user.id,
+        action="created",
+        details={"status": payload.status},
     )
     await db.commit()
     reloaded = await _get_accessible_task_or_404(task.id, current_user.id, db)
@@ -248,8 +339,29 @@ async def update_task(
         if project is not None:
             await _validate_assignee_on_project(updates["assignee_id"], project, db)
 
+    parent_task_id = updates.get("parent_task_id", task.parent_task_id)
+    blocked_by_ids = updates.get("blocked_by_ids")
+    if blocked_by_ids is not None:
+        blocked_by_ids = [uuid.UUID(str(value)) for value in blocked_by_ids]
+    await _validate_task_dependencies(
+        task.id,
+        task.project_id,
+        parent_task_id,
+        blocked_by_ids if blocked_by_ids is not None else [
+            uuid.UUID(value) for value in (task.blocked_by_ids or [])
+        ],
+        db,
+    )
+
     prev_status = task.status
+    changed_fields: dict[str, object] = {}
     for field, value in updates.items():
+        if field == "labels" and value is not None:
+            value = [str(label).strip()[:40] for label in value if str(label).strip()][:20]
+        if field == "blocked_by_ids" and value is not None:
+            value = [str(blocker) for blocker in value]
+        if getattr(task, field) != value:
+            changed_fields[field] = {"from": getattr(task, field), "to": value}
         setattr(task, field, value)
 
     if "status" in updates:
@@ -258,7 +370,17 @@ async def update_task(
             task.completion_source = "manual"
         elif task.status != "done" and prev_status == "done":
             task.completed_at = None
-            task.completion_source = None
+        if task.status == "in_progress" and task.started_at is None:
+            task.started_at = datetime.now(UTC)
+
+    if changed_fields:
+        _add_activity(
+            db,
+            task_id=task.id,
+            actor_id=current_user.id,
+            action="updated",
+            details=changed_fields,
+        )
 
     await db.commit()
     reloaded = await _get_accessible_task_or_404(task.id, current_user.id, db)
@@ -275,6 +397,100 @@ async def delete_task(
     task = await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
     await db.delete(task)
     await db.commit()
+
+
+@router.get("/tasks/{task_id}/comments", response_model=list[TaskCommentRead])
+async def list_task_comments(
+    task_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[TaskCommentRead]:
+    """List comments and discussion for an accessible task."""
+    await _get_accessible_task_or_404(task_id, current_user.id, db)
+    stmt = (
+        select(TaskComment)
+        .options(selectinload(TaskComment.author))
+        .where(TaskComment.task_id == task_id)
+        .order_by(TaskComment.created_at.asc())
+    )
+    comments = (await db.execute(stmt)).scalars().all()
+    return [
+        TaskCommentRead(
+            id=comment.id,
+            task_id=comment.task_id,
+            author_id=comment.author_id,
+            author_username=comment.author.username if comment.author else None,
+            body=comment.body,
+            created_at=comment.created_at,
+            updated_at=comment.updated_at,
+        )
+        for comment in comments
+    ]
+
+
+@router.post(
+    "/tasks/{task_id}/comments",
+    response_model=TaskCommentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_task_comment(
+    task_id: uuid.UUID,
+    payload: TaskCommentCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TaskCommentRead:
+    """Add a comment and append an activity event to a task."""
+    await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
+    comment = TaskComment(task_id=task_id, author_id=current_user.id, body=payload.body.strip())
+    db.add(comment)
+    _add_activity(
+        db,
+        task_id=task_id,
+        actor_id=current_user.id,
+        action="commented",
+        details={"comment_length": len(comment.body)},
+    )
+    await db.commit()
+    await db.refresh(comment)
+    return TaskCommentRead(
+        id=comment.id,
+        task_id=comment.task_id,
+        author_id=comment.author_id,
+        author_username=current_user.username,
+        body=comment.body,
+        created_at=comment.created_at,
+        updated_at=comment.updated_at,
+    )
+
+
+@router.get("/tasks/{task_id}/activities", response_model=list[TaskActivityRead])
+async def list_task_activities(
+    task_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[TaskActivityRead]:
+    """Return the append-only activity history for a task."""
+    await _get_accessible_task_or_404(task_id, current_user.id, db)
+    stmt = (
+        select(TaskActivity)
+        .options(selectinload(TaskActivity.actor))
+        .where(TaskActivity.task_id == task_id)
+        .order_by(TaskActivity.created_at.desc())
+        .limit(200)
+    )
+    activities = (await db.execute(stmt)).scalars().all()
+    return [
+        TaskActivityRead(
+            id=activity.id,
+            task_id=activity.task_id,
+            actor_id=activity.actor_id,
+            actor_username=activity.actor.username if activity.actor else None,
+            action=activity.action,
+            details=dict(activity.details or {}),
+            created_at=activity.created_at,
+        )
+        for activity in activities
+    ]
 
 
 @router.get("/tasks/pending-verifications", response_model=list[PendingVerificationRead])

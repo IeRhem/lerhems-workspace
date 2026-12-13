@@ -63,6 +63,9 @@ const PREVIEW_DASHBOARD: DashboardData = {
     tasks_completed_this_week: 18,
     commits_matched: 26,
     pending_verifications: 2,
+    stalled_tasks: 1,
+    median_cycle_time_hours: 18.5,
+    throughput_7d: 18,
   },
   projects: [
     {
@@ -320,6 +323,12 @@ export function WorkspaceDashboard() {
   const githubConnected = Boolean(authQuery.data?.github_connected)
   const localToday = toLocalIsoDate()
 
+  React.useEffect(() => {
+    if (authQuery.data?.user?.onboarding_completed) {
+      setOnboardingDismissed(true)
+    }
+  }, [authQuery.data?.user?.onboarding_completed])
+
   const dashboardQuery = useQuery({
     queryKey: ["dashboard", localToday],
     enabled: isAuthenticated,
@@ -487,12 +496,18 @@ export function WorkspaceDashboard() {
   const hasLinkedRepo = authProjects.some((p) => p.repos.length > 0)
   const hasGoals = (goalsQuery.data ?? []).length > 0
 
-  function dismissOnboarding() {
+  async function dismissOnboarding() {
     setOnboardingDismissed(true)
     try {
       window.localStorage.setItem("workspace.onboardingDismissed", "1")
     } catch {
       // Ignore storage access restrictions
+    }
+    if (isAuthenticated) {
+      await apiClient.PATCH("/api/v1/auth/me", {
+        body: { onboarding_completed: true, clear_auto_approve: false },
+      })
+      await queryClient.invalidateQueries({ queryKey: ["auth-me"] })
     }
   }
 

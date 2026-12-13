@@ -7,6 +7,7 @@ from app.api.v1 import (
     habits,
     health,
     internal,
+    notifications,
     projects,
     public,
     retrospectives,
@@ -28,3 +29,4 @@ api_v1_router.include_router(search.router)
 api_v1_router.include_router(webhooks.router)
 api_v1_router.include_router(public.router)
 api_v1_router.include_router(internal.router)
+api_v1_router.include_router(notifications.router)

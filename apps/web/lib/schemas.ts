@@ -113,6 +113,13 @@ export const projectTaskFormSchema = z
     linked_goal_id: z.string(),
     milestone_id: z.string(),
     assignee_id: z.string(),
+    estimate_minutes: z
+      .string()
+      .refine((val) => val === "" || (/^\d+$/.test(val) && Number(val) >= 1), "Enter minutes")
+      .optional(),
+    labels: z.string().max(240, "Labels must be 240 characters or less").optional(),
+    blocked_by_ids: z.string().optional(),
+    parent_task_id: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (
