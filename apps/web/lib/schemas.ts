@@ -157,7 +157,7 @@ export const projectTaskFormSchema = z
       .optional()
       .refine((val) => {
         const labels = parseLabelsInput(val)
-        return labels.length <= 20 && labels.every((label) => label.length <= 40)
+        return labels.length <= 20 && labels.every((label) => [...label].length <= 40)
       }, "Use up to 20 labels of 40 characters or less each"),
     blocked_by_ids: z.string().optional(),
     parent_task_id: z.string().optional(),

@@ -104,7 +104,7 @@ def _verify_qstash_jwt(token: str, request: Request, body: bytes) -> bool:
         header = json.loads(_b64url_decode(header_b64))
         payload = json.loads(_b64url_decode(payload_b64))
         sig_bytes = _b64url_decode(sig_b64)
-    except (ValueError, TypeError, json.JSONDecodeError):
+    except (ValueError, TypeError, json.JSONDecodeError, RecursionError):
         return False
 
     if not isinstance(header, dict) or not isinstance(payload, dict):

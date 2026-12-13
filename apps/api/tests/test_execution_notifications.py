@@ -192,6 +192,16 @@ async def test_qstash_signature_verification_rejects_forged_and_accepts_valid(
     )
     assert expired.status_code == 401
 
+    # Deeply nested JSON triggering RecursionError must be rejected cleanly with 401
+    deep_json = ("[" * 2000 + "]" * 2000).encode("utf-8")
+    deep_b64 = base64.urlsafe_b64encode(deep_json).decode("ascii").rstrip("=")
+    deep_resp = await client.post(
+        "/api/v1/internal/notifications/generate-overdue",
+        headers={"Upstash-Signature": f"{deep_b64}.{deep_b64}.sig"},
+        content=body,
+    )
+    assert deep_resp.status_code == 401
+
 
 async def test_generate_overdue_notifications_dedup_and_batches(
     client, db_session, monkeypatch
@@ -380,3 +390,93 @@ async def test_task_update_activity_encoding_reopen_comments_and_blocker_cleanup
         for item in activities.json()
     )
     assert uuid.UUID(a_id)
+
+
+async def test_reparent_with_children_rejected_and_nested_subtree_deleted(
+    client, db_session
+) -> None:
+    from tests.conftest import create_user_with_headers
+
+    user, headers = await create_user_with_headers(
+        db_session, github_id=8805, username="subtree-tester"
+    )
+    project = Project(
+        user_id=user.id,
+        name="Hierarchy",
+        key_prefix="HIER",
+        accent_color="#84cc16",
+    )
+    db_session.add(project)
+    await db_session.commit()
+
+    # Create top-level task, another top-level task, and a direct child of root
+    other_top = await client.post(
+        f"/api/v1/projects/{project.id}/tasks",
+        headers=headers,
+        json={"title": "Other top"},
+    )
+    root_resp = await client.post(
+        f"/api/v1/projects/{project.id}/tasks",
+        headers=headers,
+        json={"title": "Root task"},
+    )
+    assert other_top.status_code == 201 and root_resp.status_code == 201
+    other_top_id = other_top.json()["id"]
+    root_id = root_resp.json()["id"]
+
+    child_resp = await client.post(
+        f"/api/v1/projects/{project.id}/tasks",
+        headers=headers,
+        json={"title": "Child task", "parent_task_id": root_id},
+    )
+    assert child_resp.status_code == 201
+    child_id = child_resp.json()["id"]
+
+    # Reparenting root under other_top must fail because root already has a child
+    reparent = await client.patch(
+        f"/api/v1/tasks/{root_id}",
+        headers=headers,
+        json={"parent_task_id": other_top_id},
+    )
+    assert reparent.status_code == 400
+
+    # Insert a pre-existing grandchild directly in DB to simulate legacy/nested hierarchy
+    grandchild = ProjectTask(
+        project_id=project.id,
+        task_key="HIER-99",
+        title="Grandchild task",
+        status="todo",
+        parent_task_id=uuid.UUID(child_id),
+    )
+    db_session.add(grandchild)
+    await db_session.flush()
+    grandchild_id = str(grandchild.id)
+
+    dependent = ProjectTask(
+        project_id=project.id,
+        task_key="HIER-100",
+        title="Dependent task",
+        status="todo",
+        blocked_by_ids=[child_id, grandchild_id, other_top_id],
+    )
+    db_session.add(dependent)
+    await db_session.commit()
+
+    # Deleting root must delete root, child, and grandchild and scrub all of them from dependent
+    del_root = await client.delete(f"/api/v1/tasks/{root_id}", headers=headers)
+    assert del_root.status_code == 204
+
+    remaining_ids = {
+        str(tid)
+        for tid in (
+            await db_session.execute(
+                select(ProjectTask.id).where(ProjectTask.project_id == project.id)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    assert remaining_ids == {other_top_id, str(dependent.id)}
+
+    await db_session.refresh(dependent)
+    assert dependent.blocked_by_ids == [other_top_id]

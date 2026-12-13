@@ -88,6 +88,12 @@ async def _validate_assignee_on_project(
         )
 
 
+async def _lock_project_for_task_mutation(db: AsyncSession, project_id: uuid.UUID) -> None:
+    """Serialize task dependency and deletion mutations within a project on PostgreSQL."""
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(select(Project.id).where(Project.id == project_id).with_for_update())
+
+
 async def _validate_task_dependencies(
     task_id: uuid.UUID,
     project_id: uuid.UUID,
@@ -107,6 +113,17 @@ async def _validate_task_dependencies(
         )
 
     if parent_task_id is not None:
+        if task_id != uuid.UUID(int=0):
+            has_child = (
+                await db.execute(
+                    select(ProjectTask.id).where(ProjectTask.parent_task_id == task_id).limit(1)
+                )
+            ).scalar_one_or_none()
+            if has_child is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A task with subtasks cannot be nested under another task",
+                )
         parent = await db.get(ProjectTask, parent_task_id)
         if parent is None or parent.project_id != project_id or parent.parent_task_id is not None:
             raise HTTPException(
@@ -251,6 +268,9 @@ async def create_project_task(
     if payload.assignee_id is not None:
         await _validate_assignee_on_project(payload.assignee_id, project, db)
 
+    if payload.parent_task_id is not None or payload.blocked_by_ids:
+        await _lock_project_for_task_mutation(db, project.id)
+
     await _validate_task_dependencies(
         uuid.UUID(int=0),
         project.id,
@@ -308,6 +328,8 @@ async def update_task(
 ) -> TaskRead:
     """Update task attributes, status, assignee, or schedule."""
     task = await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
+    await _lock_project_for_task_mutation(db, task.project_id)
+    await db.refresh(task)
     updates = payload.model_dump(exclude_unset=True)
 
     if "linked_goal_id" in updates and updates["linked_goal_id"] is not None:
@@ -394,22 +416,46 @@ async def delete_task(
 ) -> None:
     """Delete a project task (owner or editor) and clean up blocker references."""
     task = await _get_accessible_task_or_404(task_id, current_user.id, db, require_write=True)
-    subtask_ids = list(
-        (
-            await db.execute(
-                select(ProjectTask.id).where(ProjectTask.parent_task_id == task.id)
+    await _lock_project_for_task_mutation(db, task.project_id)
+    if await db.get(ProjectTask, task.id, populate_existing=True) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+
+    levels: list[list[uuid.UUID]] = [[task.id]]
+    seen: set[uuid.UUID] = {task.id}
+    frontier: list[uuid.UUID] = [task.id]
+    while frontier:
+        child_ids = [
+            child_id
+            for child_id in (
+                await db.execute(
+                    select(ProjectTask.id).where(ProjectTask.parent_task_id.in_(frontier))
+                )
             )
-        )
-        .scalars()
-        .all()
-    )
-    deleted_ids = [task.id, *subtask_ids]
+            .scalars()
+            .all()
+            if child_id not in seen
+        ]
+        if not child_ids:
+            break
+        seen.update(child_ids)
+        levels.append(child_ids)
+        frontier = child_ids
+
+    deleted_ids = [deleted_id for level in levels for deleted_id in level]
     deleted_id_strs = {str(deleted_id) for deleted_id in deleted_ids}
 
-    other_tasks_stmt = select(ProjectTask).where(
-        ProjectTask.project_id == task.project_id,
-        ProjectTask.id.notin_(deleted_ids),
+    other_tasks_stmt = (
+        select(ProjectTask)
+        .execution_options(populate_existing=True)
+        .where(
+            ProjectTask.project_id == task.project_id,
+            ProjectTask.id.notin_(deleted_ids),
+        )
+        .order_by(ProjectTask.id.asc())
     )
+    if db.get_bind().dialect.name == "postgresql":
+        other_tasks_stmt = other_tasks_stmt.with_for_update()
+
     for other_task in (await db.execute(other_tasks_stmt)).scalars().all():
         current_blockers = list(other_task.blocked_by_ids or [])
         if any(blocker_id in deleted_id_strs for blocker_id in current_blockers):
@@ -427,10 +473,9 @@ async def delete_task(
     await db.execute(delete(TaskComment).where(TaskComment.task_id.in_(deleted_ids)))
     await db.execute(delete(TaskActivity).where(TaskActivity.task_id.in_(deleted_ids)))
     await db.execute(delete(TaskCommitLink).where(TaskCommitLink.task_id.in_(deleted_ids)))
-    if subtask_ids:
-        await db.execute(delete(ProjectTask).where(ProjectTask.id.in_(subtask_ids)))
     db.expunge(task)
-    await db.execute(delete(ProjectTask).where(ProjectTask.id == task_id))
+    for level in reversed(levels):
+        await db.execute(delete(ProjectTask).where(ProjectTask.id.in_(level)))
     await db.commit()
 
 

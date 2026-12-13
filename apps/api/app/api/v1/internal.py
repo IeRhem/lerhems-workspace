@@ -4,7 +4,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import exists, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -38,7 +39,8 @@ async def generate_overdue_notifications(
             detail="Invalid worker signature",
         )
 
-    today = datetime.now(UTC).date()
+    now = datetime.now(UTC)
+    today = now.date()
     already_notified = exists().where(
         Notification.user_id == User.id,
         Notification.type == "task_overdue",
@@ -46,6 +48,7 @@ async def generate_overdue_notifications(
         Notification.reminder_date == today,
     )
 
+    dialect_name = db.get_bind().dialect.name
     created = 0
     last_task_id: uuid.UUID | None = None
     while True:
@@ -70,27 +73,49 @@ async def generate_overdue_notifications(
         if not rows:
             break
 
-        for task, project, user in rows:
-            try:
-                async with db.begin_nested():
-                    db.add(
-                        Notification(
-                            user_id=user.id,
-                            type="task_overdue",
-                            task_id=task.id,
-                            reminder_date=today,
-                            title=f"{task.task_key} is overdue",
-                            message=(
-                                f"{task.title} was due {task.due_date.isoformat()} "
-                                f"in {project.name}."
-                            ),
-                            link=f"/projects/{project.id}",
-                        )
-                    )
-                    await db.flush()
-                created += 1
-            except IntegrityError:
-                continue
+        values = [
+            {
+                "id": uuid.uuid4(),
+                "user_id": user.id,
+                "type": "task_overdue",
+                "task_id": task.id,
+                "reminder_date": today,
+                "title": f"{task.task_key} is overdue",
+                "message": (
+                    f"{task.title} was due {task.due_date.isoformat()} "
+                    f"in {project.name}."
+                ),
+                "link": f"/projects/{project.id}",
+                "email_sent": False,
+                "created_at": now,
+            }
+            for task, project, user in rows
+        ]
+
+        if dialect_name == "postgresql":
+            insert_stmt = (
+                pg_insert(Notification)
+                .values(values)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "type", "task_id", "reminder_date"]
+                )
+                .returning(Notification.id)
+            )
+            created += len((await db.execute(insert_stmt)).scalars().all())
+        elif dialect_name == "sqlite":
+            insert_stmt = (
+                sqlite_insert(Notification)
+                .values(values)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "type", "task_id", "reminder_date"]
+                )
+                .returning(Notification.id)
+            )
+            created += len((await db.execute(insert_stmt)).scalars().all())
+        else:
+            db.add_all([Notification(**item) for item in values])
+            await db.flush()
+            created += len(values)
 
         last_task_id = rows[-1][0].id
         if len(rows) < OVERDUE_BATCH_SIZE:

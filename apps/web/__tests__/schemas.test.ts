@@ -195,5 +195,19 @@ describe("Workspace Zod form schemas", () => {
         labels: "x".repeat(41),
       }).success
     ).toBe(false)
+
+    // Unicode code-point counting: 40 emoji (80 UTF-16 code units) passes, 41 fails
+    expect(
+      projectTaskFormSchema.safeParse({
+        ...baseTask,
+        labels: "🚀".repeat(40),
+      }).success
+    ).toBe(true)
+    expect(
+      projectTaskFormSchema.safeParse({
+        ...baseTask,
+        labels: "🚀".repeat(41),
+      }).success
+    ).toBe(false)
   })
 })
