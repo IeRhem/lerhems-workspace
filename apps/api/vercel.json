@@ -1,9 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index"
-    }
-  ]
+  "framework": "fastapi",
+  "installCommand": "UV_PROJECT_ENVIRONMENT=.vercel/python/.venv uv sync --frozen --no-dev",
+  "buildCommand": ""
 }
