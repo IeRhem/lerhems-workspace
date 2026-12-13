@@ -14,6 +14,9 @@ class DashboardKPIs(BaseModel):
     tasks_completed_this_week: int
     commits_matched: int
     pending_verifications: int
+    stalled_tasks: int = 0
+    median_cycle_time_hours: float | None = None
+    throughput_7d: int = 0
 
 
 class UnifiedTodayTask(BaseModel):

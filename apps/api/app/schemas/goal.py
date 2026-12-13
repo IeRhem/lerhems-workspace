@@ -25,6 +25,11 @@ class GoalCreate(BaseModel):
 class GoalUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=240)
     description: str | None = None
+    horizon: GoalHorizon | None = None
+    parent_id: uuid.UUID | None = None
+    period_start: date | None = None
+    period_end: date | None = None
+    metric_type: GoalMetricType | None = None
     status: GoalStatus | None = None
     priority: PriorityLevel | None = None
     current_value: float | None = Field(default=None, ge=0)

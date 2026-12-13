@@ -7,9 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
+from app.core.rate_limit import reset_rate_limiter
 from app.core.security import generate_session_token, hash_token
 from app.main import app
 from app.models.user import Session, User
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter_between_tests() -> None:
+    reset_rate_limiter()
 
 
 @pytest.fixture

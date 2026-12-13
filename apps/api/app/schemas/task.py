@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.common import (
     CommitLinkStatus,
@@ -22,6 +22,12 @@ class TaskCreate(BaseModel):
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
+    parent_task_id: uuid.UUID | None = None
+    estimate_minutes: int | None = Field(default=None, ge=1, le=525600)
+    labels: list[str] = Field(default_factory=list, max_length=20)
+    blocked_by_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
 
 
 class TaskUpdate(BaseModel):
@@ -33,6 +39,13 @@ class TaskUpdate(BaseModel):
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
+    parent_task_id: uuid.UUID | None = None
+    estimate_minutes: int | None = Field(default=None, ge=1, le=525600)
+    started_at: datetime | None = None
+    labels: list[str] | None = None
+    blocked_by_ids: list[uuid.UUID] | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
 
@@ -47,8 +60,9 @@ class CommitEventSummary(BaseModel):
     branch: str | None = None
     html_url: str
     files_changed: list[str]
-    additions: int
-    deletions: int
+    additions: int | None = None
+    deletions: int | None = None
+    is_merge: bool = False
     committed_at: datetime
 
 
@@ -82,11 +96,55 @@ class TaskRead(BaseModel):
     scheduled_end: datetime | None = None
     linked_goal_id: uuid.UUID | None = None
     completion_source: CompletionSource | None = None
+    milestone_id: uuid.UUID | None = None
+    assignee_id: uuid.UUID | None = None
+    assignee_username: str | None = None
+    parent_task_id: uuid.UUID | None = None
+    estimate_minutes: int | None = None
+    started_at: datetime | None = None
+    labels: list[str] = []
+    blocked_by_ids: list[uuid.UUID] = []
+    external_issue_number: int | None = None
     canvas_x: float | None = None
     canvas_y: float | None = None
     completed_at: datetime | None = None
     created_at: datetime
     commit_links: list[TaskCommitLinkRead] = []
+
+
+class TaskCommentCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _strip_body(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class TaskCommentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    author_id: uuid.UUID
+    author_username: str | None = None
+    body: str
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+class TaskActivityRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    actor_id: uuid.UUID | None = None
+    actor_username: str | None = None
+    action: str
+    details: dict[str, object]
+    created_at: datetime
 
 
 class PendingVerificationRead(BaseModel):

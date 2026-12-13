@@ -85,3 +85,57 @@ async def test_webhook_push_auto_completes_matching_task(
     ).scalar_one()
     assert refreshed.status == "done"
     assert refreshed.completion_source == "commit_rule"
+
+
+async def test_webhook_issues_close_and_reopen_clears_completion_source(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "github_webhook_secret", "super-secret-key")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+    user, _ = await create_user_with_headers(db_session, github_id=778, username="issuer")
+    project = Project(user_id=user.id, name="Issues", key_prefix="ISS")
+    db_session.add(project)
+    await db_session.flush()
+
+    repo = ProjectRepo(project_id=project.id, github_repo_id=9992, full_name="issuer/repo")
+    db_session.add(repo)
+    await db_session.flush()
+
+    task = ProjectTask(
+        project_id=project.id,
+        task_key="ISS-1",
+        title="Imported issue",
+        status="todo",
+        external_issue_number=42,
+        source_repo_full_name="issuer/repo",
+    )
+    db_session.add(task)
+    await db_session.commit()
+
+    for action in ("closed", "reopened"):
+        payload = {
+            "action": action,
+            "repository": {"id": 9992, "full_name": "issuer/repo"},
+            "issue": {
+                "number": 42,
+                "title": "Imported issue",
+                "body": "Details",
+                "html_url": "https://github.com/issuer/repo/issues/42",
+            },
+        }
+        body = json.dumps(payload).encode("utf-8")
+        sig = _sign_payload(body, "super-secret-key")
+        resp = await client.post(
+            "/api/v1/webhooks/github",
+            content=body,
+            headers={"X-Hub-Signature-256": sig, "X-GitHub-Event": "issues"},
+        )
+        assert resp.status_code == 200
+
+    await db_session.refresh(task)
+    assert task.status == "todo"
+    assert task.completed_at is None
+    assert task.completion_source is None

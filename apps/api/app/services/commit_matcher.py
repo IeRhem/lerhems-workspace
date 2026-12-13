@@ -13,7 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.project import CommitEvent, Project, ProjectTask, TaskCommitLink
+from app.models.project import (
+    AIUsageDaily,
+    CommitEvent,
+    Project,
+    ProjectTask,
+    TaskCommitLink,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +157,32 @@ class GeminiCommitMatcher:
             return []
 
 
+async def consume_ai_quota(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Check and increment the user's daily Gemini AI matching counter."""
+    limit = max(0, settings.gemini_daily_limit_per_user)
+    if limit == 0:
+        return False
+
+    today = datetime.now(UTC).date()
+    stmt = select(AIUsageDaily).where(
+        AIUsageDaily.user_id == user_id,
+        AIUsageDaily.usage_date == today,
+    )
+    usage = (await db.execute(stmt)).scalar_one_or_none()
+    if usage is None:
+        usage = AIUsageDaily(user_id=user_id, usage_date=today, call_count=1)
+        db.add(usage)
+        await db.flush()
+        return True
+
+    if usage.call_count >= limit:
+        return False
+
+    usage.call_count += 1
+    await db.flush()
+    return True
+
+
 async def process_commit_for_project(
     db: AsyncSession,
     project: Project,
@@ -206,6 +238,10 @@ async def process_commit_for_project(
         return auto_completed, suggestions_created
 
     if ai_provider is None or is_noise_commit(commit_event.message, commit_event.author_name):
+        return 0, 0
+
+    if not await consume_ai_quota(db, project.user_id):
+        logger.info("Daily Gemini AI matching quota reached for user %s", project.user_id)
         return 0, 0
 
     tasks_by_id = {str(t.id): t for t in open_tasks}

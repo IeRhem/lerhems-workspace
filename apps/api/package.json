@@ -7,6 +7,7 @@
     "build": "uv run python -m compileall -q app",
     "lint": "uv run ruff check .",
     "test": "uv run pytest",
-    "openapi": "uv run python scripts/export_openapi.py"
+    "openapi": "uv run python scripts/export_openapi.py",
+    "db:push": "uv run alembic upgrade head"
   }
 }

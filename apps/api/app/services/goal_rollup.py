@@ -1,5 +1,5 @@
 from app.models.goal import Goal
-from app.schemas.goal import GoalTreeNode
+from app.schemas.goal import GoalRead, GoalTreeNode
 
 
 def _compute_node(goal: Goal, children_by_parent: dict) -> GoalTreeNode:
@@ -23,10 +23,13 @@ def _compute_node(goal: Goal, children_by_parent: dict) -> GoalTreeNode:
     else:
         progress = 100.0 if goal.status == "done" else 0.0
 
-    node = GoalTreeNode.model_validate(goal)
-    node.progress_percent = progress
-    node.children = child_nodes
-    return node
+    # Validate against GoalRead first so Pydantic never triggers lazy loading on goal.children
+    base = GoalRead.model_validate(goal)
+    return GoalTreeNode(
+        **base.model_dump(),
+        progress_percent=progress,
+        children=child_nodes,
+    )
 
 
 def compute_goal_tree(goals: list[Goal]) -> list[GoalTreeNode]:
